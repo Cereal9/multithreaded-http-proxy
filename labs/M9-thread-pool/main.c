@@ -52,6 +52,10 @@ int main(int argc, char* argv[]) {
     // TODO: initialize queue and thread pool
     queue_t* que =  queue_init(&req_mutex, &req_cond);
     struct thread_pool* thread_pool = thread_pool_init(que, num_threads);
+    if (thread_pool == NULL) {
+        queue_destroy(que);
+        return EXIT_FAILURE;
+    }
     int count = 1;
     while (count <= num_requests) {
         int task_type = rand() % 3;

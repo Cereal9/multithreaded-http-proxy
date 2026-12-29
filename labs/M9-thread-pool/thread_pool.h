@@ -25,7 +25,9 @@ struct thread_pool {
 
 /// @brief Initializes the thread pool with num_threads.
 /// @param que the queue used by worker threads to dequeue requests
-/// @param num_threads the number of worker threads to put in the pool
+/// @param num_threads the number of worker threads to put in the pool,
+/// 1..MAX_WORKER_THREADS
+/// @return the pool, or NULL if num_threads is out of range
 extern struct thread_pool* thread_pool_init(queue_t* que, int num_threads);
 
 /// @brief Waits for all worker threads to exit and performs clean up work.
