@@ -35,6 +35,8 @@ int input_double(char* prompt, double low, double high, double* number) {
 bool validate_double(char* input, double low, double high, double* number, char* err_msg) {
     int scanned_chars = 0;
     double value = 0.0;
+    // The last line of piped input may not end in a newline.
+    int line_length = (int)strcspn(input, "\n");
     /*
         sscanf returns the number of input items scanned.
         %lf - Scans a double.
@@ -43,7 +45,7 @@ bool validate_double(char* input, double low, double high, double* number, char*
               An input string of "1234.56 789" is not accepted.
     */
     if (sscanf(input, "%lf%n", &value, &scanned_chars) == 1) {
-        if (scanned_chars == (int)strlen(input) - 1) {  // subtract one to account for newline char
+        if (scanned_chars == line_length) {
             if (value >= low && value <= high) {
                 *number = value;
                 return true;
@@ -62,7 +64,9 @@ bool validate_double(char* input, double low, double high, double* number, char*
 #ifndef UNIT_TEST
 int main(void) {
     double number = 0.0;
-    input_double("Enter a number:", 0.0, 10.0, &number);
+    if (input_double("Enter a number:", 0.0, 10.0, &number) != 0) {
+        return EXIT_FAILURE;
+    }
     printf("%f\n", number);
 
     return 0;

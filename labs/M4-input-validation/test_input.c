@@ -94,6 +94,17 @@ void test_validate_double_when_empty_input(void **state) {
     assert_string_equal(err_msg, "Entry must be numeric. Please try again.");
 }
 
+void test_validate_double_when_no_trailing_newline(void **state) {
+    (void)state;
+    double number;
+    char err_msg[100];
+
+    bool result = validate_double("5.5", 0.0, 10.0, &number, err_msg);
+
+    assert_true(result);
+    assert_double_equal(number, 5.5, 0.001);
+}
+
 
 int main(void) {
     const struct CMUnitTest tests[] = {
@@ -105,6 +116,7 @@ int main(void) {
         cmocka_unit_test(test_validate_double_when_not_numeric),
         cmocka_unit_test(test_validate_double_when_extra_characters),
         cmocka_unit_test(test_validate_double_when_empty_input),
+        cmocka_unit_test(test_validate_double_when_no_trailing_newline),
     };
 
     return cmocka_run_group_tests(tests, NULL, NULL);
