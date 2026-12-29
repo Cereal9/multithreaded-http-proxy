@@ -164,6 +164,23 @@ class ProxyTest(unittest.TestCase):
         self.assertEqual(status_of(response), 200)
         self.assertEqual(self.origin.requests[0]["path"], path)
         self.assertEqual(self.origin.requests[0]["version"], "HTTP/1.1")
+    # --- issue #2: keep-alive origins -----------------------------------
+
+    def test_keep_alive_origin_does_not_hold_the_worker(self):
+        start = time.monotonic()
+        response = exchange(self.request(
+            "GET", self.url(self.keep_alive_origin),
+            ["proxy-connection: keep-alive", "Connection: keep-alive",
+             "Keep-Alive: timeout=5", "X-Kept: yes"]))
+        self.assertLess(time.monotonic() - start, 3)
+        self.assertTrue(response.endswith(b"hello"))
+
+        headers = self.keep_alive_origin.requests[0]["headers"]
+        self.assertEqual(headers["connection"], "close")
+        self.assertNotIn("proxy-connection", headers)
+        self.assertNotIn("keep-alive", headers)
+        self.assertEqual(headers["x-kept"], "yes")
+        self.assertEqual(headers["host"], "test")
 
 if __name__ == "__main__":
     if len(sys.argv) > 1:

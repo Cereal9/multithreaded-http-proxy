@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -33,20 +34,21 @@ struct http_request {
     char port[8];        // kept as a string for getaddrinfo
     char path[MAX_URL_SIZE];
     char protocol[16];
-    const char* rest;    // everything after the request line (headers + body)
-    size_t rest_len;
+    const char* headers;  // first header line, just after the request line
+    size_t headers_len;   // up to, not including, the blank line
 };
 
 static void handle_client_request(int client_socket);
 static char* receive_client_request(int client_socket, size_t* out_len, int* http_error);
 static bool is_status_request(const char* buffer);
 static void send_status_page(int client_socket);
-static int parse_http_request(const char* buffer, size_t len, struct http_request* req);
+static int parse_http_request(const char* buffer, struct http_request* req);
 static int parse_request_line(const char* buffer, struct http_request* req, char* url);
 static void send_parse_error(int client_socket, int code);
 static bool set_socket_timeouts(int fd);
 static bool is_timeout(int err);
 static int connect_to_target_server(const char* host, const char* port, bool* timed_out);
+static bool is_header(const char* line, size_t line_len, const char* name);
 static bool forward_request(int target_socket, const struct http_request* req);
 static bool forward_response(int target_socket, int client_socket);
 static bool send_all(int fd, const char* data, size_t len);
@@ -93,7 +95,7 @@ static void handle_client_request(int client_socket) {
     }
 
     struct http_request req;
-    http_error = parse_http_request(buffer, len, &req);
+    http_error = parse_http_request(buffer, &req);
     if (http_error != 0) {
         send_parse_error(client_socket, http_error);
         free(buffer);
@@ -120,7 +122,7 @@ static void handle_client_request(int client_socket) {
     }
 
     close(target_socket);
-    free(buffer);  // req.rest points into buffer, so free it last
+    free(buffer);  // req.headers points into buffer, so free it last
 }
 
 /**
@@ -300,7 +302,7 @@ static int parse_request_line(const char* buffer, struct http_request* req, char
  * into req. Only absolute http:// URLs are supported.
  * @return 0, or the HTTP status code to reject the request with
  */
-static int parse_http_request(const char* buffer, size_t len, struct http_request* req) {
+static int parse_http_request(const char* buffer, struct http_request* req) {
     memset(req, 0, sizeof(*req));
 
     char url[MAX_URL_SIZE];
@@ -344,15 +346,15 @@ static int parse_http_request(const char* buffer, size_t len, struct http_reques
 
     snprintf(req->path, sizeof(req->path), "%s", path ? path : "/");
 
-    // Headers (and any body bytes) follow the request line unchanged.
-    const char* eol = strstr(buffer, "\r\n");
-    if (eol) {
-        req->rest = eol + 2;
-        req->rest_len = len - (size_t)(req->rest - buffer);
-    } else {
-        req->rest = "\r\n";
-        req->rest_len = 2;
+    // The blank line is missing if the client hung up mid-request.
+    const char* end = strstr(buffer, "\r\n\r\n");
+    if (end == NULL) {
+        fprintf(stderr, "Request headers are incomplete\n");
+        return 400;
     }
+    req->headers = strstr(buffer, "\r\n") + 2;
+    const char* blank_line = end + 2;
+    req->headers_len = (size_t)(blank_line - req->headers);
 
     printf("Parsed request: %s host=%s port=%s path=%s\n", req->method, req->host, req->port, req->path);
     return 0;
@@ -400,21 +402,55 @@ static int connect_to_target_server(const char* host, const char* port, bool* ti
     return sock;
 }
 
+/// @brief True if a header line is "name: ...". Names are case-insensitive.
+static bool is_header(const char* line, size_t line_len, const char* name) {
+    size_t name_len = strlen(name);
+    return line_len > name_len && line[name_len] == ':' &&
+           strncasecmp(line, name, name_len) == 0;
+}
+
 /**
  * @brief Sends the request to the target, rewriting the absolute URL in
  * the request line to just the path (origin servers expect "GET /path").
+ *
+ * The client's connection headers describe its connection to the proxy, so
+ * they are replaced with "Connection: close". The proxy reads the response
+ * until the target closes, and a target that kept the connection open would
+ * hold this worker until the timeout.
  */
 static bool forward_request(int target_socket, const struct http_request* req) {
-    char request_line[sizeof(req->method) + sizeof(req->path) + sizeof(req->protocol) + 8];
-    int n = snprintf(request_line, sizeof(request_line), "%s %s %s\r\n",
-                     req->method, req->path, req->protocol);
-
-    if (!send_all(target_socket, request_line, (size_t)n) ||
-        !send_all(target_socket, req->rest, req->rest_len)) {
-        perror("Send to target server failed");
+    static const char ending[] = "Connection: close\r\n\r\n";
+    size_t cap = strlen(req->method) + strlen(req->path) + strlen(req->protocol) +
+                 req->headers_len + sizeof(ending) + 8;
+    char* out = malloc(cap);
+    if (out == NULL) {
+        perror("malloc forwarded headers");
         return false;
     }
-    return true;
+    size_t used = (size_t)snprintf(out, cap, "%s %s %s\r\n", req->method, req->path, req->protocol);
+
+    const char* line = req->headers;
+    const char* end = req->headers + req->headers_len;
+    while (line < end) {
+        const char* next = strstr(line, "\r\n") + 2;  // every line ends in \r\n
+        size_t line_len = (size_t)(next - line);
+        if (!is_header(line, line_len, "Connection") &&
+            !is_header(line, line_len, "Proxy-Connection") &&
+            !is_header(line, line_len, "Keep-Alive")) {
+            memcpy(out + used, line, line_len);
+            used += line_len;
+        }
+        line = next;
+    }
+    memcpy(out + used, ending, sizeof(ending) - 1);
+    used += sizeof(ending) - 1;
+
+    bool sent = send_all(target_socket, out, used);
+    if (!sent) {
+        perror("Send to target server failed");
+    }
+    free(out);
+    return sent;
 }
 
 /**
