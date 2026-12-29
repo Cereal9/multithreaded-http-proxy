@@ -29,7 +29,7 @@ void test_queue_init(void** state) {
     UNUSED(state);
     // Arrange
     pthread_mutex_t mutex;
-    pthread_cond_t cond_var;
+    pthread_cond_t cond_var = PTHREAD_COND_INITIALIZER;
 
     // Act
     queue_t* que = queue_init(&mutex, &cond_var);
@@ -52,7 +52,7 @@ void test_queue_enqueue_when_q_empty(void** state) {
     UNUSED(state);
     // Arrange
     pthread_mutex_t mutex;
-    pthread_cond_t cond_var;
+    pthread_cond_t cond_var = PTHREAD_COND_INITIALIZER;
     data_t data;
     will_return(__wrap_pthread_mutex_lock, 0);
     will_return(__wrap_pthread_mutex_unlock, 0);
@@ -77,7 +77,7 @@ void test_queue_dequeue_removes_element(void** state){
     UNUSED(state);
     // Arrange
     pthread_mutex_t mutex;
-    pthread_cond_t cond_var;
+    pthread_cond_t cond_var = PTHREAD_COND_INITIALIZER;
     data_t data1,data2,data3;
     will_return_always(__wrap_pthread_mutex_lock, 0);
     will_return_always(__wrap_pthread_mutex_unlock, 0);
@@ -99,7 +99,7 @@ void test_queue_dequeue_returns_correct_data(void** state) {
     UNUSED(state);
     // Arrange
     pthread_mutex_t mutex;
-    pthread_cond_t cond_var;
+    pthread_cond_t cond_var = PTHREAD_COND_INITIALIZER;
     data_t data1 = { .x = 1 };
     data_t data2 = { .x = 2 };
     data_t data3 = { .x = 3 };
@@ -134,7 +134,7 @@ void test_queue_destroy(void **state) {
 
     // Arrange
     pthread_mutex_t mutex;
-    pthread_cond_t cond_var;
+    pthread_cond_t cond_var = PTHREAD_COND_INITIALIZER;
     queue_t* que = queue_init(&mutex, &cond_var);
     will_return_always(__wrap_pthread_mutex_lock, 0);
     will_return_always(__wrap_pthread_mutex_unlock, 0);

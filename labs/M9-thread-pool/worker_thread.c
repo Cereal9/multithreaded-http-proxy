@@ -11,19 +11,12 @@ void* do_work(void* worker_thread_params) {
     int req_count = 0;
     request_t* req = NULL;
 
-    do {
-        req = queue_dequeue(params->que);
-        if (req == NULL) {
-            if (queue_isclose(params->que)) {
-                break;
-            }
-            continue;
-        }
-
+    // queue_dequeue blocks until work arrives; NULL means closed and drained.
+    while ((req = queue_dequeue(params->que)) != NULL) {
         req->work_fn(req->arg);
         req_count++;
         free(req);
-    } while (1);
+    }
 
     fprintf(stderr, "thread-%d exiting. Processed %d requests.\n", params->thread_id, req_count);
 

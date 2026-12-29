@@ -64,19 +64,27 @@ void queue_enqueue(queue_t* que, void* data){
     que->tail->next = node;
     que->tail = node;
     que->size +=1;
+    pthread_cond_signal(que->cond_var);  // wake one waiting worker
     //END CS
     UNLOCK_MTX(que->mutex);
  }
 
- /// @brief Remove the header data from the queue
+ /// @brief Remove the header data from the queue. Blocks while the queue
+ /// is empty and still open.
  /// @param que 
+ /// @return the data, or NULL once the queue is closed and empty
 void* queue_dequeue(queue_t *que) {
     if (que == NULL) return NULL;
 
     LOCK_MTX(que->mutex);
 
+    while (que->header->next == NULL && !que->isclosed) {
+        pthread_cond_wait(que->cond_var, que->mutex);
+    }
+
     queue_node_t *first = que->header->next;
     if (first == NULL) {
+        // Closed and drained.
         UNLOCK_MTX(que->mutex);
         return NULL;
     }
@@ -103,6 +111,7 @@ void* queue_dequeue(queue_t *que) {
  void queue_close(queue_t* que){
     LOCK_MTX(que->mutex);
     que->isclosed = true;
+    pthread_cond_broadcast(que->cond_var);  // wake every waiting worker
     UNLOCK_MTX(que->mutex);
  }
 
