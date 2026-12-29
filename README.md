@@ -100,6 +100,12 @@ Unit tests for the library (need cmocka, see above):
 make -C Final/librequest test
 ```
 
+End-to-end tests for the proxy (need Python 3; stop any proxy already on :8080 first):
+
+```bash
+make -C Final/proxy_server integration-test
+```
+
 | Path | What's in it |
 |---|---|
 | `Final/librequest/` | Static library `librequest.a`: blocking request queue + worker thread pool. `include/` is the public API (`queue.h`, an opaque `thread_pool_t`), `src/` the private implementation, `tests/` cmocka tests (`make test`). Built from the M9 lab code. |
