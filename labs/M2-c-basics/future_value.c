@@ -169,7 +169,7 @@ int main(int argc, char *argv[]) {
     double results_storage[years][2];
 
     for (int i = 0; i < years ; i++){
-        results_storage[i][0]=future_value_calc(monthly_investment, interest_rate, i+1, n) - (i+1)*n*100;
+        results_storage[i][0]=future_value_calc(monthly_investment, interest_rate, i+1, n) - (i+1)*n*monthly_investment;
         results_storage[i][1]=future_value_calc(monthly_investment, interest_rate, i+1, n);
     }
 
