@@ -11,6 +11,7 @@
 #include <strings.h>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "common.h"
@@ -27,6 +28,10 @@
 // shutdown (which joins every worker) never finishes.
 #define IO_TIMEOUT_SECONDS 10
 
+// After an error response, how long to keep discarding what the client is
+// still sending (see discard_unread_input).
+#define DISCARD_SECONDS 2
+
 /// @brief The parts of the client's request line the proxy needs.
 struct http_request {
     char method[16];
@@ -36,6 +41,17 @@ struct http_request {
     char protocol[16];
     const char* headers;  // first header line, just after the request line
     size_t headers_len;   // up to, not including, the blank line
+    const char* body;     // body bytes that arrived with the headers, if any
+    unsigned long long content_length;  // 0 when there is no body
+    bool expect_continue;               // client waits for "100 Continue"
+};
+
+/// @brief How relaying the request body ended.
+enum body_result {
+    BODY_SENT,
+    BODY_CLIENT_TIMEOUT,  // the client went quiet partway through
+    BODY_CLIENT_GONE,     // the client disconnected partway through
+    BODY_TARGET_FAILED    // the target stopped accepting the body
 };
 
 static void handle_client_request(int client_socket);
@@ -44,15 +60,20 @@ static bool is_status_request(const char* buffer);
 static void send_status_page(int client_socket);
 static int parse_http_request(const char* buffer, struct http_request* req);
 static int parse_request_line(const char* buffer, struct http_request* req, char* url);
+static int parse_headers(struct http_request* req);
+static bool parse_content_length(const char* line, size_t line_len, unsigned long long* value);
 static void send_parse_error(int client_socket, int code);
 static bool set_socket_timeouts(int fd);
 static bool is_timeout(int err);
 static int connect_to_target_server(const char* host, const char* port, bool* timed_out);
 static bool is_header(const char* line, size_t line_len, const char* name);
 static bool forward_request(int target_socket, const struct http_request* req);
+static enum body_result relay_request_body(int client_socket, int target_socket,
+                                           const struct http_request* req, size_t buffered);
 static bool forward_response(int target_socket, int client_socket);
 static bool send_all(int fd, const char* data, size_t len);
 static void send_error_response(int client_socket, int code, const char* reason, const char* detail);
+static void discard_unread_input(int client_socket);
 
 /**
  * @brief The entry point to handle a client requests on a pthread.
@@ -116,8 +137,20 @@ static void handle_client_request(int client_socket) {
         return;
     }
 
-    if (forward_request(target_socket, &req) &&
-        forward_response(target_socket, client_socket)) {
+    enum body_result body_result = BODY_TARGET_FAILED;
+    if (forward_request(target_socket, &req)) {
+        size_t buffered = len - (size_t)(req.body - buffer);
+        body_result = relay_request_body(client_socket, target_socket, &req, buffered);
+    }
+
+    if (body_result == BODY_CLIENT_TIMEOUT) {
+        send_error_response(client_socket, 408, "Request Timeout",
+                            "The client did not finish sending its request in time.");
+    } else if (body_result == BODY_CLIENT_GONE) {
+        fprintf(stderr, "Client disconnected before sending its whole request\n");
+    } else if (forward_response(target_socket, client_socket)) {
+        // Tried even after BODY_TARGET_FAILED: a target that rejects a body
+        // early (e.g. 413) may have sent its response before closing.
         printf("Request completed: %s http://%s:%s%s\n", req.method, req.host, req.port, req.path);
     }
 
@@ -240,6 +273,10 @@ static void send_status_page(int client_socket) {
 /// @brief Tells the client why parse_http_request rejected its request.
 static void send_parse_error(int client_socket, int code) {
     switch (code) {
+        case 501:
+            send_error_response(client_socket, 501, "Not Implemented",
+                                "The proxy does not support Transfer-Encoding on requests.");
+            break;
         case 414:
             send_error_response(client_socket, 414, "URI Too Long",
                                 "The request URL exceeds the proxy's limit.");
@@ -355,9 +392,71 @@ static int parse_http_request(const char* buffer, struct http_request* req) {
     req->headers = strstr(buffer, "\r\n") + 2;
     const char* blank_line = end + 2;
     req->headers_len = (size_t)(blank_line - req->headers);
+    req->body = end + 4;
+    http_error = parse_headers(req);
+    if (http_error != 0) {
+        return http_error;
+    }
 
     printf("Parsed request: %s host=%s port=%s path=%s\n", req->method, req->host, req->port, req->path);
     return 0;
+}
+
+/**
+ * @brief Finds the headers that say whether a body follows and how long it is.
+ * @return 0, or the HTTP status code to reject the request with
+ */
+static int parse_headers(struct http_request* req) {
+    bool have_length = false;
+    const char* line = req->headers;
+    const char* end = req->headers + req->headers_len;
+
+    while (line < end) {
+        const char* next = strstr(line, "\r\n") + 2;  // every line ends in \r\n
+        size_t line_len = (size_t)(next - line);
+
+        if (line[0] == ' ' || line[0] == '\t') {
+            // Obsolete line folding (RFC 9112 5.2 says a proxy may reject it).
+            fprintf(stderr, "Folded header lines are not supported\n");
+            return 400;
+        }
+        if (is_header(line, line_len, "Transfer-Encoding")) {
+            fprintf(stderr, "Transfer-Encoding is not supported on requests\n");
+            return 501;
+        }
+        if (is_header(line, line_len, "Content-Length")) {
+            unsigned long long value = 0;
+            if (!parse_content_length(line, line_len, &value) ||
+                (have_length && value != req->content_length)) {
+                fprintf(stderr, "Invalid Content-Length\n");
+                return 400;
+            }
+            have_length = true;
+            req->content_length = value;
+        }
+        if (is_header(line, line_len, "Expect")) {
+            req->expect_continue = true;
+        }
+        line = next;
+    }
+    return 0;
+}
+
+/// @brief Parses "Content-Length: 123\r\n". Only digits are allowed, since
+/// strtoull alone would also accept a sign.
+static bool parse_content_length(const char* line, size_t line_len, unsigned long long* value) {
+    const char* start = line + strlen("Content-Length:");
+    start += strspn(start, " \t");
+    size_t digits = strspn(start, "0123456789");
+    const char* after = start + digits;
+    after += strspn(after, " \t");
+    if (digits == 0 || after != line + line_len - 2) {
+        return false;
+    }
+
+    errno = 0;
+    *value = strtoull(start, NULL, 10);
+    return errno == 0;
 }
 
 /**
@@ -416,7 +515,8 @@ static bool is_header(const char* line, size_t line_len, const char* name) {
  * The client's connection headers describe its connection to the proxy, so
  * they are replaced with "Connection: close". The proxy reads the response
  * until the target closes, and a target that kept the connection open would
- * hold this worker until the timeout.
+ * hold this worker until the timeout. Expect is dropped because
+ * relay_request_body answers it.
  */
 static bool forward_request(int target_socket, const struct http_request* req) {
     static const char ending[] = "Connection: close\r\n\r\n";
@@ -436,7 +536,8 @@ static bool forward_request(int target_socket, const struct http_request* req) {
         size_t line_len = (size_t)(next - line);
         if (!is_header(line, line_len, "Connection") &&
             !is_header(line, line_len, "Proxy-Connection") &&
-            !is_header(line, line_len, "Keep-Alive")) {
+            !is_header(line, line_len, "Keep-Alive") &&
+            !is_header(line, line_len, "Expect")) {
             memcpy(out + used, line, line_len);
             used += line_len;
         }
@@ -451,6 +552,62 @@ static bool forward_request(int target_socket, const struct http_request* req) {
     }
     free(out);
     return sent;
+}
+
+/**
+ * @brief Relays exactly content_length body bytes from the client to the
+ * target: first what arrived along with the headers, then the rest as it
+ * comes in, so a body of any size needs only a fixed buffer.
+ * @param buffered number of bytes available at req->body
+ */
+static enum body_result relay_request_body(int client_socket, int target_socket,
+                                           const struct http_request* req, size_t buffered) {
+    unsigned long long remaining = req->content_length;
+
+    // Skipped when the client already started sending without waiting.
+    if (req->expect_continue && remaining > 0 && buffered == 0) {
+        static const char interim[] = "HTTP/1.1 100 Continue\r\n\r\n";
+        if (!send_all(client_socket, interim, sizeof(interim) - 1)) {
+            return BODY_CLIENT_GONE;
+        }
+    }
+
+    if (buffered > remaining) {
+        buffered = (size_t)remaining;
+    }
+    if (!send_all(target_socket, req->body, buffered)) {
+        perror("Send to target server failed");
+        return BODY_TARGET_FAILED;
+    }
+    remaining -= buffered;
+
+    char buffer[BUFFER_SIZE];
+    while (remaining > 0) {
+        size_t want = sizeof(buffer);
+        if (remaining < want) {
+            want = (size_t)remaining;
+        }
+        ssize_t n = recv(client_socket, buffer, want, 0);
+        if (n == 0) {
+            return BODY_CLIENT_GONE;
+        }
+        if (n < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            if (is_timeout(errno)) {
+                return BODY_CLIENT_TIMEOUT;
+            }
+            perror("Failed to receive body from client");
+            return BODY_CLIENT_GONE;
+        }
+        if (!send_all(target_socket, buffer, (size_t)n)) {
+            perror("Send to target server failed");
+            return BODY_TARGET_FAILED;
+        }
+        remaining -= (unsigned long long)n;
+    }
+    return BODY_SENT;
 }
 
 /**
@@ -478,6 +635,10 @@ static bool forward_response(int target_socket, int client_socket) {
                 return false;
             }
             perror("Error receiving data from target server");
+            if (relayed == 0) {
+                send_error_response(client_socket, 502, "Bad Gateway",
+                                    "The target server closed the connection without responding.");
+            }
             return false;
         }
         if (!send_all(client_socket, buffer, (size_t)n)) {
@@ -526,7 +687,33 @@ static void send_error_response(int client_socket, int code, const char* reason,
                      "\r\n"
                      "%s",
                      code, reason, body_len, body);
-    send_all(client_socket, response, (size_t)n);
+    if (send_all(client_socket, response, (size_t)n)) {
+        discard_unread_input(client_socket);
+    }
+}
+
+/**
+ * @brief Reads and drops what the client is still sending, for at most about
+ * DISCARD_SECONDS. Closing a socket with unread input makes the kernel send
+ * a reset, which can destroy the error response before the client reads it.
+ */
+static void discard_unread_input(int client_socket) {
+    shutdown(client_socket, SHUT_WR);  // tells the client the response is complete
+
+    struct timeval tv = {.tv_sec = 1, .tv_usec = 0};
+    if (setsockopt(client_socket, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) < 0) {
+        return;
+    }
+
+    struct timespec start, now;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    char buffer[BUFFER_SIZE];
+    do {
+        if (recv(client_socket, buffer, sizeof(buffer), 0) <= 0) {
+            return;
+        }
+        clock_gettime(CLOCK_MONOTONIC, &now);
+    } while (now.tv_sec - start.tv_sec < DISCARD_SECONDS);
 }
 
 /// @brief send() may write fewer bytes than asked; loop until all are sent.

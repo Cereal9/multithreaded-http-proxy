@@ -181,6 +181,60 @@ class ProxyTest(unittest.TestCase):
         self.assertNotIn("keep-alive", headers)
         self.assertEqual(headers["x-kept"], "yes")
         self.assertEqual(headers["host"], "test")
+    # --- issue #1: request bodies ---------------------------------------
+
+    def post(self, origin, body, headers=()):
+        return self.request("POST", self.url(origin),
+                            [f"Content-Length: {len(body)}", *headers], body)
+
+    def test_large_body_arrives_whole(self):
+        body = bytes(range(256)) * 4096  # 1 MiB, including NUL bytes
+        response = exchange(self.post(self.origin, body))
+        self.assertEqual(status_of(response), 200)
+        self.assertEqual(self.origin.requests[0]["body"], body)
+
+    def test_body_sent_after_the_headers(self):
+        request = self.post(self.origin, b"0123456789")
+        with socket.create_connection(PROXY, timeout=20) as sock:
+            sock.sendall(request[:-10])
+            time.sleep(0.3)
+            sock.sendall(b"01234")
+            time.sleep(0.3)
+            sock.sendall(b"56789")
+            self.assertEqual(status_of(read_all(sock)), 200)
+        self.assertEqual(self.origin.requests[0]["body"], b"0123456789")
+
+    def test_expect_100_continue(self):
+        body = b"x" * 5000
+        request = self.post(self.keep_alive_origin, body, ["Expect: 100-continue"])
+        with socket.create_connection(PROXY, timeout=5) as sock:
+            sock.sendall(request[:-len(body)])
+            interim = b"HTTP/1.1 100 Continue\r\n\r\n"
+            self.assertEqual(sock.recv(len(interim), socket.MSG_WAITALL), interim)
+            sock.sendall(body)
+            self.assertEqual(status_of(read_all(sock)), 200)
+        self.assertEqual(self.keep_alive_origin.requests[0]["body"], body)
+
+    def test_chunked_request_gets_501(self):
+        request = self.request("POST", self.url(self.origin),
+                               ["Transfer-Encoding: chunked"], b"5\r\nhello\r\n0\r\n\r\n")
+        self.assertEqual(status_of(exchange(request)), 501)
+
+    def test_bad_content_length_gets_400(self):
+        for values in (["-1"], ["abc"], [""], ["9" * 40], ["5", "6"]):
+            with self.subTest(values=values):
+                headers = [f"Content-Length: {v}" for v in values]
+                request = self.request("POST", self.url(self.origin), headers)
+                self.assertEqual(status_of(exchange(request)), 400)
+
+    def test_large_body_to_dead_origin_still_gets_502(self):
+        with socket.socket() as unused:
+            unused.bind(("127.0.0.1", 0))
+            url = f"http://127.0.0.1:{unused.getsockname()[1]}/"
+            body = b"x" * 200000
+            request = self.request("POST", url, [f"Content-Length: {len(body)}"], body)
+            for _ in range(20):
+                self.assertEqual(status_of(exchange(request)), 502)
 
 if __name__ == "__main__":
     if len(sys.argv) > 1:
