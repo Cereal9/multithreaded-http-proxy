@@ -5,11 +5,16 @@
 
 
 void *alloc_bytes(size_t num_bytes){
+    if (num_bytes == 0){
+        fprintf(stderr, "alloc_bytes: size must be greater than 0\n");
+        exit(EXIT_FAILURE);
+    }
+
     char *ptr = NULL;
     ptr = malloc(num_bytes);
     if (!ptr){
         perror("alloc_bytes");
-        fprintf(stderr, "alloc_bytes(%ld) failed \n", num_bytes);
+        fprintf(stderr, "alloc_bytes(%zu) failed \n", num_bytes);
         exit(EXIT_FAILURE);
     }
 
