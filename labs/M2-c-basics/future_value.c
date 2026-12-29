@@ -119,16 +119,18 @@ int input_validation(char *argv[]){
 }
 
 
-int range_validation(double monthly_investment, double interest_rate, int years){
-    if (monthly_investment > 1000 || monthly_investment < 1){
+// annual_rate is the percentage the user typed (5 means 5%), before it is
+// divided by 100. The !(low && high) form also rejects "nan".
+int range_validation(double monthly_investment, double annual_rate, long years){
+    if (!(monthly_investment >= 1 && monthly_investment <= 1000)){
         return EXIT_FAILURE;
 
     }
-    if (interest_rate > 15 || monthly_investment < 1){
+    if (!(annual_rate >= 1 && annual_rate <= 15)){
         return EXIT_FAILURE;
 
     }
-    if (years > 50 || monthly_investment < 1){
+    if (years < 1 || years > 50){
         return EXIT_FAILURE;
 
     }
@@ -152,15 +154,19 @@ int main(int argc, char *argv[]) {
     char *stopstring;
     int n = 12;
     double monthly_investment = strtod(argv[1], &stopstring);
-    double interest_rate = strtod(argv[2], &stopstring) / 100;
-    int years = strtol(argv[3],&stopstring,10);
-    double future_return = future_value_calc(monthly_investment, interest_rate, years, n);
-    double results_storage[years][2];
+    double annual_rate = strtod(argv[2], &stopstring);
+    long years_input = strtol(argv[3],&stopstring,10);
 
-    if (range_validation(monthly_investment, interest_rate, years) == 1){
+    // Check the ranges before years is used to size an array.
+    if (range_validation(monthly_investment, annual_rate, years_input) == 1){
         error_handling(argv);
         return EXIT_FAILURE;
     }
+
+    double interest_rate = annual_rate / 100;
+    int years = (int)years_input;
+    double future_return = future_value_calc(monthly_investment, interest_rate, years, n);
+    double results_storage[years][2];
 
     for (int i = 0; i < years ; i++){
         results_storage[i][0]=future_value_calc(monthly_investment, interest_rate, i+1, n) - (i+1)*n*100;
