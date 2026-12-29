@@ -32,7 +32,7 @@ C systems programming: memory, processes, signals, threads, and sockets.
 
 ## Building
 
-Every lab has a `Makefile`:
+Every lab except `M2` has a `Makefile`:
 
 ```bash
 cd labs/M9-thread-pool
@@ -40,7 +40,13 @@ make          # build
 make clean    # remove binaries
 ```
 
-`M2` has no Makefile — compile by hand: `gcc -Wall -Wextra hello.c -o hello`.
+`M2` has no Makefile, so compile it by hand (`future_value` needs the math library):
+
+```bash
+cd labs/M2-c-basics
+gcc -Wall -Wextra hello.c -o hello
+gcc -Wall -Wextra future_value.c -o future_value -lm
+```
 
 The unit tests in `M4-input-validation`, `M9-thread-pool` and `Final/librequest` need [cmocka](https://cmocka.org):
 

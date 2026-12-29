@@ -4,7 +4,7 @@ CFLAGS = -Wall -Wextra -O2
 
 all: system_info
 
-system_info: $(SRC)
+system_info: system_info.c
 	$(CC) $(CFLAGS) system_info.c -o system_info
 
 clean:
