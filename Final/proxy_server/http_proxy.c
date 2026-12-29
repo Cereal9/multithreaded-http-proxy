@@ -18,6 +18,7 @@
 #define BUFFER_SIZE 8192              // relay buffer for the target's response
 #define INITIAL_REQUEST_SIZE 1024     // request buffer starts here and doubles
 #define MAX_REQUEST_SIZE (64 * 1024)  // header block larger than this gets 431
+#define MAX_URL_SIZE 2048             // a URL that doesn't fit (with its NUL) gets 414
 #define STATUS_PATH "/proxy-status"   // served by the proxy itself, not forwarded
 
 // How long one recv/send/connect may block before the proxy gives up. Without
@@ -30,7 +31,7 @@ struct http_request {
     char method[16];
     char host[256];
     char port[8];        // kept as a string for getaddrinfo
-    char path[2048];
+    char path[MAX_URL_SIZE];
     char protocol[16];
     const char* rest;    // everything after the request line (headers + body)
     size_t rest_len;
@@ -40,7 +41,9 @@ static void handle_client_request(int client_socket);
 static char* receive_client_request(int client_socket, size_t* out_len, int* http_error);
 static bool is_status_request(const char* buffer);
 static void send_status_page(int client_socket);
-static bool parse_http_request(const char* buffer, size_t len, struct http_request* req);
+static int parse_http_request(const char* buffer, size_t len, struct http_request* req);
+static int parse_request_line(const char* buffer, struct http_request* req, char* url);
+static void send_parse_error(int client_socket, int code);
 static bool set_socket_timeouts(int fd);
 static bool is_timeout(int err);
 static int connect_to_target_server(const char* host, const char* port, bool* timed_out);
@@ -90,9 +93,9 @@ static void handle_client_request(int client_socket) {
     }
 
     struct http_request req;
-    if (!parse_http_request(buffer, len, &req)) {
-        send_error_response(client_socket, 400, "Bad Request",
-                            "The proxy expects an absolute http:// URL.");
+    http_error = parse_http_request(buffer, len, &req);
+    if (http_error != 0) {
+        send_parse_error(client_socket, http_error);
         free(buffer);
         return;
     }
@@ -232,27 +235,87 @@ static void send_status_page(int client_socket) {
     printf("Served %s\n", STATUS_PATH);
 }
 
+/// @brief Tells the client why parse_http_request rejected its request.
+static void send_parse_error(int client_socket, int code) {
+    switch (code) {
+        case 414:
+            send_error_response(client_socket, 414, "URI Too Long",
+                                "The request URL exceeds the proxy's limit.");
+            break;
+        default:
+            send_error_response(client_socket, 400, "Bad Request",
+                                "The proxy expects a valid request for an absolute http:// URL.");
+            break;
+    }
+}
+
+/**
+ * @brief Splits "METHOD URL PROTOCOL\r\n" on its two spaces. Each part's
+ * length is checked before it is copied, so nothing is ever truncated.
+ * @param url buffer of MAX_URL_SIZE bytes for the URL
+ * @return 0, or the HTTP status code to reject the request with
+ */
+static int parse_request_line(const char* buffer, struct http_request* req, char* url) {
+    size_t line_len = strcspn(buffer, "\r\n");
+
+    const char* url_start = memchr(buffer, ' ', line_len);
+    if (url_start == NULL) {
+        fprintf(stderr, "Malformed request line\n");
+        return 400;
+    }
+    size_t method_len = (size_t)(url_start - buffer);
+    url_start++;
+
+    size_t after_method = line_len - method_len - 1;
+    const char* protocol = memchr(url_start, ' ', after_method);
+    if (protocol == NULL) {
+        fprintf(stderr, "Malformed request line\n");
+        return 400;
+    }
+    size_t url_len = (size_t)(protocol - url_start);
+    protocol++;
+    size_t protocol_len = after_method - url_len - 1;
+
+    if (url_len >= MAX_URL_SIZE) {
+        fprintf(stderr, "Request URL is %zu bytes; the limit is %d\n", url_len, MAX_URL_SIZE - 1);
+        return 414;
+    }
+    if (method_len == 0 || method_len >= sizeof(req->method) ||
+        protocol_len >= sizeof(req->protocol) ||
+        strncmp(protocol, "HTTP/", 5) != 0 ||
+        memchr(protocol, ' ', protocol_len) != NULL) {
+        fprintf(stderr, "Malformed request line\n");
+        return 400;
+    }
+
+    memcpy(req->method, buffer, method_len);
+    memcpy(url, url_start, url_len);
+    url[url_len] = '\0';
+    memcpy(req->protocol, protocol, protocol_len);
+    return 0;
+}
+
 /**
  * @brief Parses the request line, e.g. "GET http://host:port/path HTTP/1.1",
  * into req. Only absolute http:// URLs are supported.
+ * @return 0, or the HTTP status code to reject the request with
  */
-static bool parse_http_request(const char* buffer, size_t len, struct http_request* req) {
+static int parse_http_request(const char* buffer, size_t len, struct http_request* req) {
     memset(req, 0, sizeof(*req));
 
-    // Widths are one less than each buffer so sscanf can never overflow.
-    char url[2048];
-    if (sscanf(buffer, "%15s %2047s %15s", req->method, url, req->protocol) != 3) {
-        fprintf(stderr, "Malformed request line\n");
-        return false;
+    char url[MAX_URL_SIZE];
+    int http_error = parse_request_line(buffer, req, url);
+    if (http_error != 0) {
+        return http_error;
     }
 
     if (strncmp(url, "https://", 8) == 0) {
         fprintf(stderr, "Only HTTP requests are supported\n");
-        return false;
+        return 400;
     }
     if (strncmp(url, "http://", 7) != 0) {
         fprintf(stderr, "Unexpected URL '%s': proxy requires an absolute http:// URL\n", url);
-        return false;
+        return 400;
     }
 
     // Split "host[:port][/path]".
@@ -264,7 +327,7 @@ static bool parse_http_request(const char* buffer, size_t len, struct http_reque
     size_t host_len = colon ? (size_t)(colon - authority) : auth_len;
     if (host_len == 0 || host_len >= sizeof(req->host)) {
         fprintf(stderr, "Invalid host in URL '%s'\n", url);
-        return false;
+        return 400;
     }
     memcpy(req->host, authority, host_len);
 
@@ -272,7 +335,7 @@ static bool parse_http_request(const char* buffer, size_t len, struct http_reque
         size_t port_len = auth_len - host_len - 1;
         if (port_len == 0 || port_len >= sizeof(req->port)) {
             fprintf(stderr, "Invalid port in URL '%s'\n", url);
-            return false;
+            return 400;
         }
         memcpy(req->port, colon + 1, port_len);
     } else {
@@ -292,7 +355,7 @@ static bool parse_http_request(const char* buffer, size_t len, struct http_reque
     }
 
     printf("Parsed request: %s host=%s port=%s path=%s\n", req->method, req->host, req->port, req->path);
-    return true;
+    return 0;
 }
 
 /**
