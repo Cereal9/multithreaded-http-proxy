@@ -21,7 +21,6 @@
 
 
 pid_t child_pid;
-sigset_t mask;
 static volatile sig_atomic_t sigusr1_received = 0;
 static volatile sig_atomic_t sigusr2_received = 0;
 static volatile sig_atomic_t sigchld_received = 0;
@@ -100,7 +99,20 @@ void setup_signal_handlers() {
 
 int main() {
     setup_signal_handlers();
-    
+
+    // Keep these blocked except inside sigsuspend. A signal that arrives
+    // between checking the flags and waiting then stays pending and ends the
+    // wait, instead of being handled too early and leaving us asleep.
+    sigset_t blocked, wait_mask;
+    sigemptyset(&blocked);
+    sigaddset(&blocked, SIGUSR1);
+    sigaddset(&blocked, SIGUSR2);
+    sigaddset(&blocked, SIGCHLD);
+    if (sigprocmask(SIG_BLOCK, &blocked, &wait_mask) == -1) {
+        perror("sigprocmask");
+        exit(EXIT_FAILURE);
+    }
+
     child_pid = fork();
     //Checking if child process is sucessful
     if (child_pid == -1) {
@@ -115,7 +127,7 @@ int main() {
         while (!sigchld_received) {
 
             printf("Parent: Working...\n");
-            sigsuspend(&mask);
+            sigsuspend(&wait_mask);
             //waiting for signal from bash script
             if (sigusr1_received) {
                 printf("Parent: Received SIGUSR1 from child. Sum: %d\n", received_sum);
@@ -151,6 +163,7 @@ int main() {
         }
     } 
     else { // Child Process
+        sigprocmask(SIG_SETMASK, &wait_mask, NULL);  // exec keeps the signal mask
         execl("./child", "child", NULL);
         perror("execl failed");
         exit(EXIT_FAILURE);

@@ -20,7 +20,8 @@ typedef struct thread_pool thread_pool_t;
 /// and run them, until the queue is closed and drained.
 /// @param que the queue the workers pull requests from
 /// @param num_threads number of workers, 1..MAX_WORKER_THREADS
-/// @return the pool, or NULL if num_threads is out of range
+/// @return the pool, or NULL with errno set. If a thread could not be
+/// started, que is closed so that the others could be stopped.
 extern thread_pool_t* thread_pool_init(queue_t* que, int num_threads);
 
 /// @brief Waits for every worker to exit, then frees the pool.

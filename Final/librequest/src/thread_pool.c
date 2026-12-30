@@ -2,9 +2,10 @@
 
 #include "thread_pool.h"
 
+#include <errno.h>
 #include <pthread.h>
+#include <stdlib.h>
 
-#include "common.h"
 #include "worker_thread.h"
 
 /// @brief The pool's private layout; callers only see thread_pool_t*.
@@ -13,43 +14,46 @@ struct thread_pool {
     pthread_t* threads;  // one handle per worker, for pthread_join
 };
 
-static void create_worker_thread(pthread_t* thread, struct worker_thread_params* params) {
-    // Threads are joinable by default, so no attributes are needed.
-    int rval = pthread_create(thread, NULL, do_work, params);
-    if (rval != 0) {
-        // pthread_create returns the error code; it does not set errno.
-        handle_error_en(rval, "pthread_create create worker thread");
+/// @return 0 or an errno value
+static int start_worker(pthread_t* thread, queue_t* que, int thread_id) {
+    struct worker_thread_params* params = malloc(sizeof(*params));
+    if (!params) return ENOMEM;
+    params->que = que;
+    params->thread_id = thread_id;
+
+    // Joinable by default. On success the worker owns and frees params.
+    int err = pthread_create(thread, NULL, do_work, params);
+    if (err != 0) {
+        free(params);
     }
+    return err;
 }
 
 thread_pool_t* thread_pool_init(queue_t* que, int num_threads) {
-    if (num_threads < 1 || num_threads > MAX_WORKER_THREADS) {
-        fprintf(stderr, "thread_pool_init: num_threads must be 1..%d (got %d)\n",
-                MAX_WORKER_THREADS, num_threads);
+    if (!que || num_threads < 1 || num_threads > MAX_WORKER_THREADS) {
+        errno = EINVAL;
         return NULL;
     }
 
-    thread_pool_t* pool = malloc(sizeof(*pool));
-    if (!pool) {
-        handle_error("thread_pool_init:malloc");
-    }
-    pool->num_threads = num_threads;
-    pool->threads = calloc((size_t)num_threads, sizeof(pthread_t));
+    thread_pool_t* pool = calloc(1, sizeof(*pool));
+    if (!pool) return NULL;
+    pool->threads = calloc((size_t)num_threads, sizeof(*pool->threads));
     if (!pool->threads) {
-        handle_error("thread_pool_init:calloc");
+        free(pool);
+        return NULL;
     }
 
     for (int i = 0; i < num_threads; i++) {
-        // Each worker owns and frees its params (see do_work).
-        struct worker_thread_params* params = malloc(sizeof(*params));
-        if (!params) {
-            handle_error("thread_pool_init:malloc");
+        int err = start_worker(&pool->threads[i], que, i + 1);
+        if (err != 0) {
+            // Stop the workers that did start, so none outlives this call.
+            queue_close(que);
+            thread_pool_destroy(pool);
+            errno = err;
+            return NULL;
         }
-        params->que = que;
-        params->thread_id = i + 1;
-        create_worker_thread(&pool->threads[i], params);
+        pool->num_threads++;
     }
-
     return pool;
 }
 

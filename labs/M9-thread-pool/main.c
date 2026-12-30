@@ -17,6 +17,7 @@
 static bool parse_int_arg(const char* text, int low, int high, int* value);
 static request_t* create_request(int task_type);
 static void random_sleep_time_in_range(int min_ms, int max_ms, struct timespec* ts);
+static void* checked_malloc(size_t size);
 static void nap_random();
 
 int main(int argc, char* argv[]) {
@@ -31,26 +32,12 @@ int main(int argc, char* argv[]) {
     }
 
     // seed random number to vary results between program executions
-    srand(time(NULL));
+    srand((unsigned)time(NULL));
 
-	int ret = 0;
-    // TODO: initialize mutex and cond variables
     pthread_mutex_t req_mutex = PTHREAD_MUTEX_INITIALIZER;
-    pthread_cond_t req_cond;
-    pthread_attr_t attr;
-    pthread_condattr_t cvattr;
+    pthread_cond_t req_cond = PTHREAD_COND_INITIALIZER;
 
-
-    pthread_attr_init(&attr);
-	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_JOINABLE);
-
-	if ((ret = pthread_condattr_init(&cvattr)))
-		perror("pthread_condattr_init failed.\n");
-	if ((ret = pthread_cond_init(&req_cond, &cvattr)))
-		perror("pthread_cond_init failed.\n");
-
-    // TODO: initialize queue and thread pool
-    queue_t* que =  queue_init(&req_mutex, &req_cond);
+    queue_t* que = queue_init(&req_mutex, &req_cond);
     struct thread_pool* thread_pool = thread_pool_init(que, num_threads);
     if (thread_pool == NULL) {
         queue_destroy(que);
@@ -64,13 +51,13 @@ int main(int argc, char* argv[]) {
         count++;
     }
 
-    // TODO: Perform cleanup tasks here
+    // Closing first lets the workers drain the queue and exit.
     queue_close(que);
     thread_pool_destroy(thread_pool);
     queue_destroy(que);
-    pthread_condattr_destroy(&cvattr);
-    pthread_attr_destroy(&attr);
-    pthread_exit((void*)0);
+    pthread_cond_destroy(&req_cond);
+    pthread_mutex_destroy(&req_mutex);
+    return EXIT_SUCCESS;
 }
 
 /// @brief Parses a whole number in the range [low, high].
@@ -114,33 +101,45 @@ static void random_sleep_time_in_range(int min_ms, int max_ms, struct timespec* 
     ts->tv_nsec = (millis % 1000) * 1000000L;
 }
 
+/// @brief malloc that exits the program instead of returning NULL.
+static void* checked_malloc(size_t size) {
+    void* ptr = malloc(size);
+    if (!ptr) {
+        handle_error("malloc");
+    }
+    return ptr;
+}
+
 /// @brief Creates an request of the given task_type
 /// @param task_type 
 /// @return a populated request
 static request_t* create_request(int task_type) {
     static int msg_count = 1;
-    request_t* r = malloc(sizeof(request_t));
+    request_t* r = checked_malloc(sizeof(request_t));
     switch (task_type) {
-        case 0:
-            char* msg = malloc(64);
+        case 0: {
+            char* msg = checked_malloc(64);
             snprintf(msg, 64, "Log message %d", msg_count++);
             r->work_fn = write_log;
             r->arg = msg;
             return r;
+        }
 
-        case 1:
-            int* val = malloc(sizeof(int));
+        case 1: {
+            int* val = checked_malloc(sizeof(int));
             *val = rand() % 1000;
             r->work_fn = compute_sum;
             r->arg = val;
             return r;
+        }
 
-        case 2:
-            struct timespec* delay = malloc(sizeof(struct timespec));
+        case 2: {
+            struct timespec* delay = checked_malloc(sizeof(struct timespec));
             random_sleep_time_in_range(25, 250, delay);
             r->work_fn = delay_task;
             r->arg = delay;
             return r;
+        }
 
         default:
             free(r);

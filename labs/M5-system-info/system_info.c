@@ -4,8 +4,7 @@
 #include <unistd.h>
 
 #define BUFFER_SIZE 256  // Defines the buffer size for reading lines from files. 
-                         // It only reads 256 bits from a given file and
-                         // Also limits the amount of bits/data read from a file
+                         // At most 255 bytes of a line, plus the terminating NUL.
 
 
 void get_hostname() {
@@ -102,8 +101,12 @@ void get_uptime() {
         return;
     }
     double uptime;
-    fscanf(file, "%lf", &uptime);
+    int matched = fscanf(file, "%lf", &uptime);
     fclose(file);
+    if (matched != 1) {
+        fprintf(stderr, "Could not read the uptime\n");
+        return;
+    }
     
     int days = uptime / 86400;
     int hours = ((int)uptime % 86400) / 3600;
@@ -125,12 +128,15 @@ void get_cpu_time() {
     }
     char buffer[BUFFER_SIZE];
     long user, nice, system, idle;
+    long ms_per_tick = 1000 / sysconf(_SC_CLK_TCK);  // /proc/stat counts clock ticks
     while (fgets(buffer, sizeof(buffer), file)) {
         if (strncmp(buffer, "cpu ", 4) == 0) {
-            sscanf(buffer, "cpu %ld %ld %ld %ld", &user, &nice, &system, &idle);
-            printf("Time Spent in User Mode:     %ld ms\n", user * 10);
-            printf("Time Spent in System Mode:   %ld ms\n", system * 10);
-            printf("Time Spent in Idle Mode:     %ld ms\n", idle * 10);
+            if (sscanf(buffer, "cpu %ld %ld %ld %ld", &user, &nice, &system, &idle) != 4) {
+                break;
+            }
+            printf("Time Spent in User Mode:     %ld ms\n", user * ms_per_tick);
+            printf("Time Spent in System Mode:   %ld ms\n", system * ms_per_tick);
+            printf("Time Spent in Idle Mode:     %ld ms\n", idle * ms_per_tick);
             break;
         }
     }

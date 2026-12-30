@@ -2,8 +2,14 @@ CC      = gcc
 LIBDIR  = ../librequest
 
 # -I$(LIBDIR)/include   where the librequest headers live
-CFLAGS  = -Wall -Wextra -O0 -g -I$(LIBDIR)/include
-LDFLAGS = -g
+# -fPIE/-pie             code loads at a random address (ASLR)
+# -fstack-protector      detects a stack buffer overflow before returning
+# _FORTIFY_SOURCE        bounds-checks memcpy, snprintf, ... (needs -O1 or up)
+# -z relro -z now        makes the function-pointer table read-only
+WARN    = -Wall -Wextra -Wshadow -Wconversion
+CFLAGS  = $(WARN) -O2 -g -fPIE -fstack-protector-strong \
+          -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 $(EXTRA_CFLAGS) -I$(LIBDIR)/include
+LDFLAGS = -g -pie -Wl,-z,relro,-z,now
 
 # -L$(LIBDIR)/lib   where librequest.a is built
 # -lrequest         link librequest.a (lib prefix and .a suffix are implied)
@@ -11,7 +17,8 @@ LDFLAGS = -g
 LIBS    = -L$(LIBDIR)/lib -lrequest -lpthread
 
 LIBREQUEST = $(LIBDIR)/lib/librequest.a
-OBJS       = main.o http_proxy.o proc_status.o
+SRCS       = main.c http_proxy.c http_request.c net_io.c proc_status.c
+OBJS       = $(SRCS:.c=.o)
 TARGET     = http_proxy
 THREADS   ?= 4
 
@@ -24,14 +31,8 @@ $(TARGET): $(OBJS) $(LIBREQUEST)
 $(LIBREQUEST): FORCE
 	$(MAKE) -C $(LIBDIR)
 
-main.o: main.c http_proxy.h proc_status.h $(LIBDIR)/include/*.h
-	$(CC) $(CFLAGS) -c main.c -o $@
-
-http_proxy.o: http_proxy.c http_proxy.h proc_status.h $(LIBDIR)/include/common.h
-	$(CC) $(CFLAGS) -c http_proxy.c -o $@
-
-proc_status.o: proc_status.c proc_status.h
-	$(CC) $(CFLAGS) -c proc_status.c -o $@
+%.o: %.c *.h $(LIBDIR)/include/*.h
+	$(CC) $(CFLAGS) -c $< -o $@
 
 # ---------------------------------------------------------------------------
 # Debug builds (book ch 6, "Debugging Tools for Memory Issues").
@@ -50,10 +51,10 @@ proc_status.o: proc_status.c proc_status.h
 #   make valgrind     run the normal build under Valgrind Memcheck
 #   make malloc-check run with glibc's malloc debugging hooks (ch 6, mallopt)
 # ---------------------------------------------------------------------------
-DBG_SRCS  = main.c http_proxy.c proc_status.c \
+DBG_SRCS  = $(SRCS) \
             $(LIBDIR)/src/queue.c $(LIBDIR)/src/thread_pool.c $(LIBDIR)/src/worker_thread.c
 DBG_DEPS  = $(DBG_SRCS) *.h $(LIBDIR)/include/*.h $(LIBDIR)/src/*.h
-DBG_FLAGS = -Wall -Wextra -O0 -g -fno-omit-frame-pointer \
+DBG_FLAGS = $(WARN) $(EXTRA_CFLAGS) -O0 -g -fno-omit-frame-pointer \
             -I$(LIBDIR)/include -I$(LIBDIR)/src
 
 asan: $(TARGET)_asan
@@ -91,13 +92,23 @@ malloc-check: $(TARGET)
 		./$(TARGET) $(THREADS)
 
 # End-to-end tests: real sockets, a real proxy process, local origin servers.
+# BINARY picks another build: make asan integration-test BINARY=./http_proxy_asan
+BINARY ?= ./$(TARGET)
 integration-test: $(TARGET)
-	python3 tests/test_proxy.py ./$(TARGET)
+	python3 tests/test_proxy.py $(BINARY)
+
+# Parser tests (need cmocka), with the address and undefined sanitizers on.
+unit-test: tests/test_http_request.c http_request.c http_request.h
+	$(CC) $(DBG_FLAGS) -I. -fsanitize=address,undefined -fno-sanitize-recover=all \
+		tests/test_http_request.c http_request.c -o test_http_request -lcmocka
+	./test_http_request
+
+test: unit-test integration-test
 
 clean:
-	rm -f $(OBJS) $(TARGET) $(TARGET)_asan $(TARGET)_ubsan $(TARGET)_tsan $(TARGET)_cov \
+	rm -f $(OBJS) $(TARGET) $(TARGET)_asan $(TARGET)_ubsan $(TARGET)_tsan $(TARGET)_cov test_http_request \
 		*.gcda *.gcno *.gcov
 	$(MAKE) -C $(LIBDIR) clean
 
 FORCE:
-.PHONY: all clean FORCE asan ubsan tsan cov coverage valgrind malloc-check integration-test
+.PHONY: all clean FORCE asan ubsan tsan cov coverage valgrind malloc-check unit-test integration-test test
