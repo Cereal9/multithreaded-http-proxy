@@ -90,10 +90,14 @@ malloc-check: $(TARGET)
 	LD_PRELOAD=libc_malloc_debug.so.0 MALLOC_CHECK_=3 MALLOC_PERTURB_=165 \
 		./$(TARGET) $(THREADS)
 
+# End-to-end tests: real sockets, a real proxy process, local origin servers.
+integration-test: $(TARGET)
+	python3 tests/test_proxy.py ./$(TARGET)
+
 clean:
 	rm -f $(OBJS) $(TARGET) $(TARGET)_asan $(TARGET)_ubsan $(TARGET)_tsan $(TARGET)_cov \
 		*.gcda *.gcno *.gcov
 	$(MAKE) -C $(LIBDIR) clean
 
 FORCE:
-.PHONY: all clean FORCE asan ubsan tsan cov coverage valgrind malloc-check
+.PHONY: all clean FORCE asan ubsan tsan cov coverage valgrind malloc-check integration-test

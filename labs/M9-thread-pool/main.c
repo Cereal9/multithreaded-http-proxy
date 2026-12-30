@@ -2,7 +2,10 @@
 #define _GNU_SOURCE
 #endif
 
+#include <errno.h>
+#include <limits.h>
 #include <pthread.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -11,16 +14,21 @@
 #include "tasks.h"
 #include "thread_pool.h"
 
+static bool parse_int_arg(const char* text, int low, int high, int* value);
 static request_t* create_request(int task_type);
 static void random_sleep_time_in_range(int min_ms, int max_ms, struct timespec* ts);
 static void nap_random();
 
 int main(int argc, char* argv[]) {
-    // TODO: Accept command-line arguments for the following:
-    // - number of worker threads
-    // - total number of requests to generate
-    int num_threads = atoi(argv[1]);
-    int num_requests = atoi(argv[2]);
+    int num_threads = 0;
+    int num_requests = 0;
+    if (argc != 3 ||
+        !parse_int_arg(argv[1], 1, MAX_WORKER_THREADS, &num_threads) ||
+        !parse_int_arg(argv[2], 0, INT_MAX, &num_requests)) {
+        fprintf(stderr, "Usage: %s <num_threads 1-%d> <num_requests>\n",
+                argv[0], MAX_WORKER_THREADS);
+        return EXIT_FAILURE;
+    }
 
     // seed random number to vary results between program executions
     srand(time(NULL));
@@ -44,6 +52,10 @@ int main(int argc, char* argv[]) {
     // TODO: initialize queue and thread pool
     queue_t* que =  queue_init(&req_mutex, &req_cond);
     struct thread_pool* thread_pool = thread_pool_init(que, num_threads);
+    if (thread_pool == NULL) {
+        queue_destroy(que);
+        return EXIT_FAILURE;
+    }
     int count = 1;
     while (count <= num_requests) {
         int task_type = rand() % 3;
@@ -59,6 +71,24 @@ int main(int argc, char* argv[]) {
     pthread_condattr_destroy(&cvattr);
     pthread_attr_destroy(&attr);
     pthread_exit((void*)0);
+}
+
+/// @brief Parses a whole number in the range [low, high].
+/// @param text the command-line argument
+/// @param value set to the parsed number on success
+/// @return true if text is a valid number in range
+static bool parse_int_arg(const char* text, int low, int high, int* value) {
+    char* end = NULL;
+    errno = 0;
+    long parsed = strtol(text, &end, 10);
+    if (end == text || *end != '\0' || errno != 0) {
+        return false;
+    }
+    if (parsed < low || parsed > high) {
+        return false;
+    }
+    *value = (int)parsed;
+    return true;
 }
 
 /// @brief Sleep for random milliseconds in range [50, 500]

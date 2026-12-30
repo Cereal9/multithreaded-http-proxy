@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <signal.h>
+#include <string.h>
 #include <sys/wait.h>
 #include <errno.h>
 #include <stdatomic.h>
@@ -50,7 +51,7 @@ void sigusr2_handler(int signo) {
 
 void sigchld_handler(int signo) {
     (void)signo;
-    while (waitpid(-1, NULL, WNOHANG) > 0);
+    // main reaps the child, so it can report the real exit status.
     sigchld_received = 1;
 }
 
@@ -131,9 +132,23 @@ int main() {
             sleep(1);
         }
 
-        int status;
-        waitpid(child_pid, &status, 0);
-        printf("Parent: Child (PID: %d)has terminated with exit status 0. Exiting.\n", child_pid);
+        int status = 0;
+        pid_t reaped;
+        do {
+            reaped = waitpid(child_pid, &status, 0);
+        } while (reaped == -1 && errno == EINTR);
+
+        if (reaped == -1) {
+            perror("waitpid");
+            exit(EXIT_FAILURE);
+        }
+        if (WIFEXITED(status)) {
+            printf("Parent: Child (PID: %d) has terminated with exit status %d. Exiting.\n",
+                   child_pid, WEXITSTATUS(status));
+        } else if (WIFSIGNALED(status)) {
+            printf("Parent: Child (PID: %d) was killed by signal %d (%s). Exiting.\n",
+                   child_pid, WTERMSIG(status), strsignal(WTERMSIG(status)));
+        }
     } 
     else { // Child Process
         execl("./child", "child", NULL);

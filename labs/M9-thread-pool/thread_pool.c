@@ -4,6 +4,12 @@
 #include "common.h"
 
 struct thread_pool* thread_pool_init(queue_t* que, int num_threads) {
+    if (num_threads < 1 || num_threads > MAX_WORKER_THREADS) {
+        fprintf(stderr, "thread_pool_init: num_threads must be 1..%d (got %d)\n",
+                MAX_WORKER_THREADS, num_threads);
+        return NULL;
+    }
+
     struct thread_pool* pool = malloc(sizeof(struct thread_pool));
     if (!pool) {
         handle_error("thread_pool_init:malloc");

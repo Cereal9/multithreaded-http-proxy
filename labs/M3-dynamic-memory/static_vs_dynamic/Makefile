@@ -17,9 +17,11 @@ compare.o: compare.c
 clean: 
 	rm -vf *.o compare_static compare_dynamic
 
-run:
+run: all
 	ls -l
-	./compare
+	./compare_static
+	./compare_dynamic
+
 compare: 
 	@echo "compare_static:"
 	@ls -l compare_static 
