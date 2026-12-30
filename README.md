@@ -13,10 +13,8 @@ C systems programming: memory, processes, signals, threads, and sockets.
 
 | Path | What's in it |
 |---|---|
-| `labs/` | Weekly module labs, `M2` … `M9` (see below) |
 | `Final/` | Final project — a multithreaded HTTP proxy |
-| `linux_practice/` | Shell / command-line practice files and notes |
-| `booksrc/` | Sample code from *Hands-On System Programming with Linux* (third-party, reference only) |
+| `labs/` | Weekly module labs, `M2` … `M9` (see below) |
 
 ## Labs
 
