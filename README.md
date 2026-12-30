@@ -1,135 +1,143 @@
-# Multithreaded HTTP proxy in C, and CSCE 327 labs
+# Multithreaded HTTP proxy in C
 
-Coursework for **CSCE 327 – Linux Programming** (Spring 2025, Prof. Aloia) — Cesar Real.
-C systems programming: memory, processes, signals, threads, and sockets.
+[![CI](https://github.com/Cereal9/CSCE-327-Linux-Programming/actions/workflows/ci.yml/badge.svg)](https://github.com/Cereal9/CSCE-327-Linux-Programming/actions/workflows/ci.yml)
 
-![The final project running: 50 requests through a 4-thread HTTP proxy, then its /proxy-status page](Final/docs/demo.gif)
+An HTTP proxy for Linux, written in C with POSIX threads and sockets. It sits between a client
+and a web server: the client sends its request to the proxy, a worker thread forwards it, and
+the response is streamed back.
 
-*The [final project](#final-project): an origin server (top left), the multithreaded proxy in C
-(top right), and a client firing 50 parallel requests through it, then reading the proxy's
-`/proxy-status` page (memory layout, resource limits, malloc stats).*
+![50 requests going through the proxy with 4 worker threads, then its /proxy-status page](docs/demo.gif)
 
-## Layout
+- **Worker thread pool** fed by a bounded queue, in its own small library (`librequest`)
+- **Stands up to bad clients:** deadlines on all socket I/O, strict request parsing, and `503`
+  when it is full
+- **Tested** with unit tests and end-to-end tests, which also run under AddressSanitizer,
+  UndefinedBehaviorSanitizer and ThreadSanitizer on every push
+- **Shows its own internals** at `/proxy-status`: memory layout, resource limits, malloc statistics
 
-| Path | What's in it |
-|---|---|
-| `Final/` | Final project — a multithreaded HTTP proxy |
-| `labs/` | Weekly module labs, `M2` … `M9` (see below) |
+It began as the final project for CSCE 327 (Linux Programming); the coursework that led up to it
+is in [`labs/`](labs).
 
-## Labs
+## Quick start
 
-| Lab | Topic |
-|---|---|
-| `M2-c-basics` | First C programs — `hello`, `future_value` |
-| `M3-dynamic-memory` | `malloc_stats/` heap allocation wrappers; `static_vs_dynamic/` static vs. dynamic linking |
-| `M4-input-validation` | Safe stdin parsing with `getline`, unit tested |
-| `M5-system-info` | Reading system state from `/proc` and `sysinfo` |
-| `M6-setuid` | Real vs. effective UID, privilege dropping |
-| `M8-parent-child-ipc` | `fork()` + signal-based parent/child IPC |
-| `M9-thread-pool` | Worker thread pool over a mutex/condvar request queue |
-
-## Building
-
-Every lab except `M2` has a `Makefile`:
+You need Linux, GCC, Make and curl.
 
 ```bash
-cd labs/M9-thread-pool
-make          # build
-make clean    # remove binaries
+make                          # build
+./proxy_server/http_proxy 4   # run with 4 worker threads; Ctrl-C stops it
 ```
 
-`M2` has no Makefile, so compile it by hand (`future_value` needs the math library):
+In a second terminal, send a request through it:
 
 ```bash
-cd labs/M2-c-basics
-gcc -Wall -Wextra hello.c -o hello
-gcc -Wall -Wextra future_value.c -o future_value -lm
-```
-
-The unit tests in `M4-input-validation`, `M9-thread-pool` and `Final/librequest` need [cmocka](https://cmocka.org):
-
-```bash
-sudo apt install libcmocka-dev
-```
-
-## Final project
-
-A threaded HTTP proxy that sits in front of a small Python web server.
-
-![How the proxy handles a request](Final/docs/proxy-architecture.svg)
-
-It needs three terminals. Run each command from the repo root; the `( … )`
-keeps the `cd` inside the command, so the order you paste them in doesn't matter.
-
-```bash
-# Terminal 1: origin server on :8000 (leave it running)
-(cd Final/target_server && python3 web_server.py)
-
-# Terminal 2: build and start the proxy on 127.0.0.1:8080 with 4 workers (1-20)
-make -C Final/proxy_server && (cd Final/proxy_server && ./http_proxy 4)
-
-# Terminal 3: send 50 requests through the proxy
-(cd Final/proxy_server && ./curl-api.sh)
-```
-
-### Behavior under load and abuse
-
-| Situation | What the proxy does |
-|---|---|
-| Started without `-b` | Accepts connections from this machine only. With `-b 0.0.0.0` it warns, and turns `/proxy-status` off |
-| A client or server goes silent, or trickles bytes | Gives up after 10 s (`-t`). Slow transfers earn more time as long as they average about 1 KB/s |
-| Every worker is busy | Up to 128 connections wait (`-q`); any more get `503 Service Unavailable` at once |
-| Out of file descriptors | Pauses and retries instead of spinning |
-| A request two servers could read differently (`Content-Length : 5`, a bare newline, conflicting lengths) | Rejected with 400, never forwarded |
-| The `Host` header doesn't match the URL | Replaced with the URL's host |
-
-Known limits: no HTTPS (`CONNECT`), no chunked request bodies (501), one request per
-connection, and name lookups are bounded only by the system resolver. The proxy has no
-authentication, so don't expose it to a network you don't trust. Run
-`./http_proxy` with no arguments to see every option.
-
-Ctrl-C (or SIGTERM) in terminal 2 stops accepting, gives requests in progress 5 seconds
-to finish, and exits. If the origin server isn't running, requests get `502 Bad Gateway`.
-
-To check for memory leaks, run the proxy under Valgrind in terminal 2 instead, then
-Ctrl-C it after the requests finish to see the leak summary:
-
-```bash
-make -C Final/proxy_server && (cd Final/proxy_server && valgrind --leak-check=full ./http_proxy 4)
-```
-
-Ask the proxy about itself (memory layout, resource limits, malloc stats, `/proc`):
-
-```bash
+curl --proxy http://localhost:8080 http://example.com/
 curl http://localhost:8080/proxy-status
 ```
 
-Sanitizer and coverage builds (`make asan`, `ubsan`, `tsan`, `cov`, `malloc-check`) are
-described in [`Final/docs/BOOK_COVERAGE.md`](Final/docs/BOOK_COVERAGE.md), which also maps each
-chapter of the textbook to the code that demonstrates it.
+`./proxy_server/http_proxy` with no arguments lists the options (address, port, queue size,
+timeout).
 
-Unit tests for the library (need cmocka, see above):
+<details>
+<summary>Run the demo from the GIF</summary>
 
-```bash
-make -C Final/librequest test
-```
-
-Parser unit tests (cmocka) and end-to-end tests (Python 3) for the proxy. They pick free
-ports, so a running proxy doesn't get in the way:
+This uses the small origin server in `target_server/`, which needs Python 3 and the `requests`
+package (`sudo apt install python3-requests`). Run each command from the repo root, in its own
+terminal, with the proxy already running:
 
 ```bash
-make -C Final/proxy_server test
+(cd target_server && python3 web_server.py)   # origin server on :8000
 ```
 
-[GitHub Actions](.github/workflows/ci.yml) runs all of these on every push, plus the
-end-to-end tests against the address, undefined-behavior and thread sanitizer builds.
+```bash
+./proxy_server/curl-api.sh                    # 50 requests at once
+```
+
+The origin fetches its `/api/*` data from jsonplaceholder.typicode.com, so this needs internet
+access.
+
+</details>
+
+## How it works
+
+![How the proxy handles a request](docs/proxy-architecture.svg)
+
+1. The **main thread** only accepts connections. It puts each one in the queue and goes back to
+   accepting. It never waits: if the queue is full, it answers `503` straight away.
+2. A **worker thread** takes a connection from the queue, then reads and checks the request.
+3. The worker connects to the server named in the URL, sends the request on, and streams the
+   response back.
+4. On **Ctrl-C** the proxy stops accepting, gives requests in progress 5 seconds, and exits.
+
+## Finding your way around
 
 | Path | What's in it |
 |---|---|
-| `Final/librequest/` | Static library `librequest.a`: bounded blocking queue + worker thread pool. `include/` is the public API (`queue.h`, an opaque `thread_pool_t`), `src/` the private implementation, `tests/` cmocka tests (`make test`). Built from the M9 lab code. |
-| `Final/proxy_server/` | The proxy. Its `make` builds `librequest` first, so it links from a clean checkout. |
-| `Final/target_server/` | Python origin server with static pages and a `/api/*` passthrough to JSONPlaceholder. |
+| [`proxy_server/`](proxy_server) | The proxy itself |
+| [`librequest/`](librequest) | The queue and thread pool library it links |
+| [`target_server/`](target_server) | A small Python web server to test against |
+| [`docs/`](docs) | Diagram, demo, and the [roadmap](docs/BOOK_COVERAGE.md) |
+| [`labs/`](labs) | Earlier course labs |
 
-## Notes
+New to the code? Read it in the order a request travels:
 
-Build output (executables, `.o`, `.a`) is gitignored — run `make` to regenerate it.
+| # | File | What it does |
+|---|---|---|
+| 1 | [`proxy_server/main.c`](proxy_server/main.c) | Options, the accept loop, shutdown |
+| 2 | [`librequest/src/queue.c`](librequest/src/queue.c) | Bounded queue: one mutex, two condition variables |
+| 3 | [`librequest/src/worker_thread.c`](librequest/src/worker_thread.c) | The loop every worker runs |
+| 4 | [`proxy_server/http_proxy.c`](proxy_server/http_proxy.c) | One request from start to finish |
+| 5 | [`proxy_server/http_request.c`](proxy_server/http_request.c) | Parsing the request and rewriting it for the server |
+| 6 | [`proxy_server/net_io.c`](proxy_server/net_io.c) | Socket reads, writes and connects with deadlines |
+
+## Behavior under load and abuse
+
+| Situation | What the proxy does |
+|---|---|
+| Started without `-b` | Accepts connections from this machine only. With `-b 0.0.0.0` it prints a warning and turns `/proxy-status` off |
+| A client or server goes silent, or trickles bytes | Gives up after 10 s (`-t`). Slow transfers earn more time as long as they average about 1 KB/s |
+| Every worker is busy | Up to 128 connections wait (`-q`); any more get `503 Service Unavailable` at once |
+| Out of file descriptors | Pauses and retries instead of spinning |
+| A request two servers could read differently (`Content-Length : 5`, a bare newline, conflicting lengths) | Rejected with `400`, never forwarded |
+| The `Host` header doesn't match the URL | Replaced with the URL's host |
+| The server is down, or closes without answering | `502 Bad Gateway` |
+
+### Known limits
+
+- **Don't expose it to a network you don't trust.** It has no authentication.
+- Each worker handles one connection at a time, so clients that keep reconnecting and sending
+  slowly can still tie the workers up. Moving connections to `epoll` would fix that.
+- No HTTPS (`CONNECT`), and no chunked request bodies (`501`).
+- One request per connection.
+- Name lookups are limited only by the system resolver's own timeouts.
+
+## Tests
+
+The tests need [cmocka](https://cmocka.org) and Python 3. They pick free ports, so a running
+proxy doesn't get in the way.
+
+```bash
+sudo apt install libcmocka-dev
+make test
+```
+
+| Tests | What they cover |
+|---|---|
+| [`librequest/tests/`](librequest/tests) | The queue and thread pool, with real threads under ThreadSanitizer |
+| [`test_http_request.c`](proxy_server/tests/test_http_request.c) | The request parser, including corrupted input |
+| [`test_proxy.py`](proxy_server/tests/test_proxy.py) | The whole proxy over real sockets: errors, large bodies, slow clients, overload, shutdown |
+
+To run the end-to-end tests against a sanitizer build (`asan`, `ubsan` or `tsan`):
+
+```bash
+make -C proxy_server asan integration-test BINARY=./http_proxy_asan
+```
+
+[`proxy_server/Makefile`](proxy_server/Makefile) also has Valgrind, coverage and malloc-checking
+targets.
+
+## Roadmap
+
+[`docs/BOOK_COVERAGE.md`](docs/BOOK_COVERAGE.md) lists what is done and what is next. It follows
+*Hands-On System Programming with Linux* by Kaiwan N Billimoria, matching each chapter to the
+code that uses it. Next up are named worker threads, per-worker statistics and a response cache,
+then an `epoll` event loop.
