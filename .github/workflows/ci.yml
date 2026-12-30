@@ -20,14 +20,14 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libcmocka-dev
       # ThreadSanitizer can't start with this kernel's default ASLR range.
       - run: sudo sysctl vm.mmap_rnd_bits=28
-      - run: make -C Final/librequest test EXTRA_CFLAGS=-Werror
-      - run: make -C Final/proxy_server unit-test EXTRA_CFLAGS=-Werror
+      - run: make -C librequest test EXTRA_CFLAGS=-Werror
+      - run: make -C proxy_server unit-test EXTRA_CFLAGS=-Werror
       - if: matrix.build == 'normal'
-        run: make -C Final/proxy_server integration-test EXTRA_CFLAGS=-Werror
+        run: make -C proxy_server integration-test EXTRA_CFLAGS=-Werror
       - if: matrix.build != 'normal'
         run: |
-          make -C Final/proxy_server ${{ matrix.build }} EXTRA_CFLAGS=-Werror
-          make -C Final/proxy_server integration-test BINARY=./http_proxy_${{ matrix.build }}
+          make -C proxy_server ${{ matrix.build }} EXTRA_CFLAGS=-Werror
+          make -C proxy_server integration-test BINARY=./http_proxy_${{ matrix.build }}
 
   labs:
     runs-on: ubuntu-24.04

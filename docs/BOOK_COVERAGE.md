@@ -129,7 +129,7 @@ With the origin server and proxy running (see the top-level README):
 curl http://localhost:8080/proxy-status
 ```
 
-Debug builds, from `Final/proxy_server`:
+Debug builds, from `proxy_server`:
 
 ```bash
 make asan && ./http_proxy_asan 4      # Ctrl-C prints any leaks

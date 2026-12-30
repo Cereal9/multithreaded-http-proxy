@@ -67,18 +67,18 @@ labs/M8-parent-child-ipc/child
 labs/M9-thread-pool/request_server
 labs/M9-thread-pool/test_queue
 
-# final project
-Final/proxy_server/http_proxy
-Final/proxy_server/http_proxy_asan
-Final/proxy_server/http_proxy_ubsan
-Final/proxy_server/http_proxy_tsan
-Final/proxy_server/http_proxy_cov
-Final/proxy_server/test_http_request
-Final/proxy_server/*.gcda
-Final/proxy_server/*.gcno
-Final/proxy_server/*.gcov
-Final/librequest/lib/
-Final/librequest/build/
+# proxy
+proxy_server/http_proxy
+proxy_server/http_proxy_asan
+proxy_server/http_proxy_ubsan
+proxy_server/http_proxy_tsan
+proxy_server/http_proxy_cov
+proxy_server/test_http_request
+proxy_server/*.gcda
+proxy_server/*.gcno
+proxy_server/*.gcov
+librequest/lib/
+librequest/build/
 
 # editor / OS
 .vscode/
