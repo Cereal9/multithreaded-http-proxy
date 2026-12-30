@@ -17,9 +17,9 @@
 /// RLIMIT_NOFILE (every connection holds two descriptors: client and
 /// target) and RLIMIT_CORE (so a crash leaves a core file to debug).
 /// Prints the before/after values to stderr.
-/// @param num_workers size of the thread pool, used to warn when the
-/// descriptor limit is too low even after raising it
-extern void setup_resource_limits(int num_workers);
+/// @param descriptors_needed most descriptors the proxy can have open at
+/// once; prints a warning when the limit is lower even after raising it
+extern void setup_resource_limits(int descriptors_needed);
 
 /// @brief Builds the plain-text body of the /proxy-status page.
 /// @param len set to the body's length in bytes

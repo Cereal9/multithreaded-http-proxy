@@ -5,7 +5,6 @@
 #ifndef WORKER_THREAD_H
 #define WORKER_THREAD_H
 
-#include <pthread.h>
 #include <stdio.h>
 
 #include "queue.h"

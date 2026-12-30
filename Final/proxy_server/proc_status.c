@@ -74,16 +74,15 @@ static rlim_t raise_soft_to_hard(int resource, const char* name) {
     return rl.rlim_cur;
 }
 
-void setup_resource_limits(int num_workers) {
+void setup_resource_limits(int descriptors_needed) {
     rlim_t nofile = raise_soft_to_hard(RLIMIT_NOFILE, "RLIMIT_NOFILE");
     raise_soft_to_hard(RLIMIT_CORE, "RLIMIT_CORE");
 
-    // stdin/out/err + the listening socket + client and target per worker.
-    rlim_t needed = 4 + 2 * (rlim_t)num_workers;
+    rlim_t needed = (rlim_t)descriptors_needed;
     if (nofile != RLIM_INFINITY && nofile < needed) {
         fprintf(stderr, "warning: RLIMIT_NOFILE %ju is below the %ju descriptors "
-                        "%d workers need\n",
-                (uintmax_t)nofile, (uintmax_t)needed, num_workers);
+                        "a full load needs\n",
+                (uintmax_t)nofile, (uintmax_t)needed);
     }
 }
 

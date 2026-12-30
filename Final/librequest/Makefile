@@ -6,12 +6,13 @@
 
 CC      = gcc
 AR      = ar
-CFLAGS  = -Wall -Wextra -O0 -g -Iinclude -Isrc
+CFLAGS  = -Wall -Wextra -Wshadow -Wconversion -O2 -g -fPIE \
+          -fstack-protector-strong $(EXTRA_CFLAGS) -Iinclude -Isrc
 
 SRCS    = src/queue.c src/thread_pool.c src/worker_thread.c
 OBJS    = $(SRCS:src/%.c=build/%.o)
 LIB     = lib/librequest.a
-TEST    = build/test_queue
+TEST    = build/test_librequest
 
 all: $(LIB)
 
@@ -21,10 +22,10 @@ $(LIB): $(OBJS) | lib
 build/%.o: src/%.c include/*.h src/*.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
 
-# The tests replace pthread_mutex_lock/unlock with cmocka mocks via --wrap.
-$(TEST): tests/test_queue.c build/queue.o | build
-	$(CC) $(CFLAGS) $^ -o $@ -lcmocka -lpthread \
-		-Wl,--wrap=pthread_mutex_lock,--wrap=pthread_mutex_unlock
+# Real threads and real mutexes, built with ThreadSanitizer so a data race
+# fails the tests.
+$(TEST): tests/test_queue.c $(SRCS) include/*.h src/*.h | build
+	$(CC) $(CFLAGS) -fsanitize=thread tests/test_queue.c $(SRCS) -o $@ -lcmocka -lpthread
 
 test: $(TEST)
 	./$(TEST)

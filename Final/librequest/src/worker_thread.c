@@ -1,5 +1,7 @@
 #include "worker_thread.h"
 
+#include <stdlib.h>
+
 #include "common.h"
 
 void* do_work(void* worker_thread_params) {
