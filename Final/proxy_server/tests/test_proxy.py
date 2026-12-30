@@ -145,6 +145,25 @@ class ProxyTest(unittest.TestCase):
             url = f"http://127.0.0.1:{unused.getsockname()[1]}/"
             self.assertEqual(status_of(exchange(self.request("GET", url))), 502)
 
+    def test_origin_closing_without_a_response_gets_502(self):
+        with socket.create_server(("127.0.0.1", 0)) as listener:
+            def hang_up():
+                conn, _ = listener.accept()
+                with conn:
+                    # Read the whole request, so close() sends a normal FIN
+                    # rather than a reset.
+                    data = b""
+                    while not data.endswith(b"\r\n\r\n"):
+                        chunk = conn.recv(4096)
+                        if not chunk:
+                            break
+                        data += chunk
+
+            threading.Thread(target=hang_up, daemon=True).start()
+            url = f"http://127.0.0.1:{listener.getsockname()[1]}/"
+            response = exchange(self.request("GET", url))
+        self.assertTrue(response.startswith(b"HTTP/1.1 502 "), response)
+
     def test_malformed_request_line_gets_400(self):
         for line in (b"GET", b"GET http://x/", b"GET http://x/ FTP/1.1",
                      b"GET /relative HTTP/1.1", b"GET http://x/ HTTP/1.1 extra"):

@@ -613,7 +613,8 @@ static enum body_result relay_request_body(int client_socket, int target_socket,
 /**
  * @brief Relays the target's response to the client until the target
  * closes the connection. If the target goes quiet before sending
- * anything, the client gets a 504; once part of the response has been
+ * anything, the client gets a 504, and if it closes without sending
+ * anything, a 502; once part of the response has been
  * relayed, a status line can't be sent any more, so the connection is
  * just closed.
  * @return true if the whole response was relayed
@@ -646,6 +647,12 @@ static bool forward_response(int target_socket, int client_socket) {
             return false;
         }
         relayed += (size_t)n;
+    }
+    if (relayed == 0) {
+        fprintf(stderr, "Target server closed the connection without responding\n");
+        send_error_response(client_socket, 502, "Bad Gateway",
+                            "The target server closed the connection without responding.");
+        return false;
     }
     return true;
 }
