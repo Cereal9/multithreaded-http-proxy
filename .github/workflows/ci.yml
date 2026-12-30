@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  proxy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [normal, asan, ubsan, tsan]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libcmocka-dev
+      # ThreadSanitizer can't start with this kernel's default ASLR range.
+      - run: sudo sysctl vm.mmap_rnd_bits=28
+      - run: make -C Final/librequest test EXTRA_CFLAGS=-Werror
+      - run: make -C Final/proxy_server unit-test EXTRA_CFLAGS=-Werror
+      - if: matrix.build == 'normal'
+        run: make -C Final/proxy_server integration-test EXTRA_CFLAGS=-Werror
+      - if: matrix.build != 'normal'
+        run: |
+          make -C Final/proxy_server ${{ matrix.build }} EXTRA_CFLAGS=-Werror
+          make -C Final/proxy_server integration-test BINARY=./http_proxy_${{ matrix.build }}
+
+  labs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libcmocka-dev
+      - run: gcc -Wall -Wextra labs/M2-c-basics/future_value.c -o /tmp/future_value -lm
+      - run: |
+          for makefile in $(find labs -name Makefile); do
+            make -C "$(dirname "$makefile")"
+          done
+      - run: make -C labs/M4-input-validation test
+      - run: ./test_queue
+        working-directory: labs/M9-thread-pool
