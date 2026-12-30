@@ -19,9 +19,15 @@ struct thread_pool* thread_pool_init(queue_t* que, int num_threads) {
 
     for (int i=0; i < num_threads; i++) {
         struct worker_thread_params* params = malloc(sizeof(struct worker_thread_params));
+        if (!params) {
+            handle_error("thread_pool_init:malloc");
+        }
         params->que = que;
         params->thread_id = pool->next_thread_id;
         pool->threads[i] = malloc(sizeof(struct worker_thread));
+        if (!pool->threads[i]) {
+            handle_error("thread_pool_init:malloc");
+        }
         pool->threads[i]->thread_id = pool->next_thread_id; 
         create_worker_thread(&pool->threads[i]->thread, params);
         pool->next_thread_id++;
@@ -36,7 +42,8 @@ void create_worker_thread(pthread_t* thread, struct worker_thread_params* params
     pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_JOINABLE);
     int rval = 0;
     if ((rval = pthread_create(thread, &attr, do_work, params)) != 0) {
-        handle_error("pthread_create create worker thread");
+        // pthread_create returns the error code; it does not set errno.
+        handle_error_en(rval, "pthread_create create worker thread");
     }
     pthread_attr_destroy(&attr);
 }
@@ -47,7 +54,7 @@ void thread_pool_destroy(struct thread_pool* pool) {
     // Wait for all threads to finish
     for (int i = 0; i < pool->num_threads; i++) {
         pthread_join(pool->threads[i]->thread, NULL);
-        free(pool->threads[i]); // Free each worker_thread structure (might not need this line,)
+        free(pool->threads[i]);
     }
     free(pool);
 }

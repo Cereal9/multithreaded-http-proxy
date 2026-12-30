@@ -20,7 +20,6 @@ struct thread_pool {
     int next_thread_id;                                // next thread id to assign
     int num_threads;                                   // number of threads in pool
     struct worker_thread* threads[MAX_WORKER_THREADS];  // threads
-    queue_t* que;                                      // queue used by threads
 };
 
 /// @brief Initializes the thread pool with num_threads.

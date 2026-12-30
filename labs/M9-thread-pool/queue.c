@@ -1,5 +1,5 @@
 /**
- * This is the public facing header file
+ * A mutex and condition variable request queue.
  */
 #define _GNU_SOURCE
 
@@ -48,14 +48,17 @@ queue_t *queue_init(pthread_mutex_t *mutex, pthread_cond_t *cond_var){
 /// @param data the data
 void queue_enqueue(queue_t* que, void* data){
     if(!que){
-        handle_error("Invalid queue structure");
+        handle_error_en(EINVAL, "queue_enqueue: NULL queue");
     }
 
     if(!data){
-        handle_error("Invalid data input passed");
+        handle_error_en(EINVAL, "queue_enqueue: NULL data");
     }
 
     queue_node_t* node = malloc(sizeof(queue_node_t));
+    if (!node) {
+        handle_error("queue_enqueue:malloc");
+    }
 
     node->data = data;
     node->next = NULL;
@@ -146,8 +149,15 @@ bool queue_isclose(queue_t* que){
 
 
 /// @brief Frees all resources associated with the queue.
+/// Data still in the queue belongs to the caller and is not freed.
 /// @param que The queue to destroy.
 void queue_destroy(queue_t* que) {
-    free(que->header);
+    if (!que) return;
+    queue_node_t* node = que->header;
+    while (node) {
+        queue_node_t* next = node->next;
+        free(node);
+        node = next;
+    }
     free(que);
 }

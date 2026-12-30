@@ -44,8 +44,7 @@ void test_queue_init(void** state) {
     assert_ptr_equal(que->header, que->tail);
 
     // cleanup
-    free(que->header);
-    free(que);
+    queue_destroy(que);
 }
 
 void test_queue_enqueue_when_q_empty(void** state) {
@@ -68,9 +67,7 @@ void test_queue_enqueue_when_q_empty(void** state) {
     assert_non_null(que->tail);
     assert_non_null(que->tail->data);
 
-    free(que->tail);
-    free(que->header);
-    free(que);
+    queue_destroy(que);
 }
 
 void test_queue_dequeue_removes_element(void** state){
@@ -88,11 +85,14 @@ void test_queue_dequeue_removes_element(void** state){
     queue_enqueue(que, &data3);
     // Assert
     assert_int_equal(que->size, 3);
-    //Assert
+    assert_ptr_equal(queue_dequeue(que), &data1);
+    assert_int_equal(que->size, 2);
+    assert_ptr_equal(queue_dequeue(que), &data2);
+    assert_ptr_equal(queue_dequeue(que), &data3);
+    assert_int_equal(que->size, 0);
+    assert_ptr_equal(que->tail, que->header);
 
-    free(que->tail);
-    free(que->header);
-    free(que);
+    queue_destroy(que);
 }
 
 void test_queue_dequeue_returns_correct_data(void** state) {
@@ -124,9 +124,7 @@ void test_queue_dequeue_returns_correct_data(void** state) {
     assert_int_equal(dequeued_data->x, 1);
 
     // Cleanup
-    free(que->tail);
-    free(que->header);
-    free(que);
+    queue_destroy(que);
 }
 
 void test_queue_destroy(void **state) {

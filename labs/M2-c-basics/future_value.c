@@ -12,10 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
-#include <ctype.h>
-
-#define EXIT_SUCCESS 0
-#define EXIT_FAILURE 1
+#include <stdbool.h>
 
 
 double future_value_calc(double monthly_investment, double interest_rate, int years, int n){
@@ -43,42 +40,16 @@ void info_results(double monthly_investment, double interest_rate, int years, do
 }
 
 
-int is_valid_double(const char *str) {
-    if (str == NULL || *str == '\0') {
-        return EXIT_SUCCESS;
-    }
-
+bool is_valid_double(const char *str) {
     char *endptr;
-
     strtod(str, &endptr);
-
-    if (*endptr != '\0' && *endptr != '\n') {
-        return EXIT_SUCCESS;
-    }
-
-    return EXIT_FAILURE; 
-
+    return endptr != str && *endptr == '\0';
 }
 
-int is_valid_integer(const char *str) {
-    if (str == NULL || *str == '\0') {
-        return EXIT_SUCCESS;
-    }
-
-    //might not need this
-    if (*str == '+' || *str == '-') {
-        str++;
-    }
-
-    // Check if the rest of the characters are valid
-    while (*str) {
-        if (!isdigit((unsigned char)*str)) {
-            return EXIT_SUCCESS;
-        }
-        str++;
-    }
-
-    return EXIT_FAILURE;
+bool is_valid_integer(const char *str) {
+    char *endptr;
+    strtol(str, &endptr, 10);
+    return endptr != str && *endptr == '\0';
 }
 
 void error_handling(char *argv[]){
@@ -94,7 +65,7 @@ void error_handling(char *argv[]){
 
 int input_validation(char *argv[]){
 
-    if (!is_valid_integer(argv[1])){
+    if (!is_valid_double(argv[1])){
         printf("Error: Invalid input for monthly investment.\n");
         error_handling(argv);
         return EXIT_FAILURE;
@@ -141,12 +112,12 @@ int range_validation(double monthly_investment, double annual_rate, long years){
 
 int main(int argc, char *argv[]) {
 
-    if(argc < 4){
+    if(argc != 4){
         error_handling(argv);
         return EXIT_FAILURE;
     }
     
-    if (input_validation(argv)==1){
+    if (input_validation(argv) != EXIT_SUCCESS){
         return EXIT_FAILURE;
     }
 
@@ -158,7 +129,7 @@ int main(int argc, char *argv[]) {
     long years_input = strtol(argv[3],&stopstring,10);
 
     // Check the ranges before years is used to size an array.
-    if (range_validation(monthly_investment, annual_rate, years_input) == 1){
+    if (range_validation(monthly_investment, annual_rate, years_input) != EXIT_SUCCESS){
         error_handling(argv);
         return EXIT_FAILURE;
     }
