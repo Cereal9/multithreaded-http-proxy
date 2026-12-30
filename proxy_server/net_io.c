@@ -134,16 +134,24 @@ int io_connect(const char* host, const char* port, deadline_t deadline, bool* ti
         return -1;
     }
 
+    int untried = 0;
+    for (struct addrinfo* ai = results; ai != NULL; ai = ai->ai_next) {
+        untried++;
+    }
+
     int fd = -1;
     int err = 0;
     for (struct addrinfo* ai = results; ai != NULL; ai = ai->ai_next) {
+        // An even share of the time left, so an address that never answers
+        // can't use up the time of the ones after it.
+        deadline_t share = deadline_after_ms(time_left(deadline) / untried--);
         fd = socket(ai->ai_family, ai->ai_socktype | SOCK_NONBLOCK | SOCK_CLOEXEC,
                     ai->ai_protocol);
         if (fd < 0) {
             err = errno;
             continue;
         }
-        if (connect_before(fd, ai, deadline)) break;
+        if (connect_before(fd, ai, share)) break;
         err = errno;
         if (err == ETIMEDOUT) {
             *timed_out = true;

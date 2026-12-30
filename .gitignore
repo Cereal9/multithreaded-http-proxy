@@ -74,6 +74,7 @@ proxy_server/http_proxy_ubsan
 proxy_server/http_proxy_tsan
 proxy_server/http_proxy_cov
 proxy_server/test_http_request
+proxy_server/test_net_io
 proxy_server/*.gcda
 proxy_server/*.gcno
 proxy_server/*.gcov

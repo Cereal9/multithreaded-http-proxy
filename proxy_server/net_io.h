@@ -46,8 +46,9 @@ extern ssize_t io_recv(int fd, void* buffer, size_t len, deadline_t deadline);
 extern bool io_send_all(int fd, const char* data, size_t len, deadline_t deadline);
 
 /// @brief Resolves host and connects, trying each address in turn. The
-/// deadline covers connecting; the name lookup has the resolver's own limits.
-/// @param timed_out set to true if time ran out
+/// deadline covers connecting, shared evenly between the addresses not yet
+/// tried; the name lookup has the resolver's own limits.
+/// @param timed_out set to true if an address did not answer in time
 /// @return a non-blocking socket, or -1
 extern int io_connect(const char* host, const char* port, deadline_t deadline, bool* timed_out);
 

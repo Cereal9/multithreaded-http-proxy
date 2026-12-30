@@ -1,13 +1,14 @@
 #!/bin/bash
 
-# proxy server URL
-PROXY="http://localhost:8080" # Leave empty to bypass proxy
+# Proxy URL. To use another: PROXY=http://localhost:9090 ./curl-api.sh
+# To bypass the proxy: PROXY= ./curl-api.sh
+PROXY="${PROXY-http://localhost:8080}"
 
 # Base URL of the Python web-server
 BASE_URL="http://localhost:8000/api"
 
 # Declare the Json Mock endpoints and their max ID
-# You can lower the the max IDs for the resources as desired.
+# You can lower the max IDs for the resources as desired.
 # [posts]=100
 # [comments]=500
 # [albums]=100
@@ -34,7 +35,7 @@ make_request() {
     fi
 }
 
-echo "Sending requests through proxy: $PROXY"
+echo "Sending requests through proxy: ${PROXY:-none}"
 
 # Loop through all resources and their IDs
 for resource in "${!RESOURCES[@]}"; do

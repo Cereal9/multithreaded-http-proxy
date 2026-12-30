@@ -48,9 +48,10 @@ static void handle_shutdown(int sig) {
     keep_running = 0;
 }
 
-static void usage(const char* program) {
-    fprintf(stderr,
-            "Usage: %s [-b address] [-p port] [-q queue] [-t seconds] <num_threads 1-%d>\n"
+static void usage(FILE* out, const char* program) {
+    fprintf(out,
+            "Usage: %s [-h] [-b address] [-p port] [-q queue] [-t seconds] <num_threads 1-%d>\n"
+            "  -h  show this help\n"
             "  -b  numeric address to listen on (default %s: this machine only)\n"
             "  -p  port to listen on, 0 to pick a free one (default %s)\n"
             "  -q  connections that may wait for a worker, 1-%d (default %d)\n"
@@ -74,9 +75,12 @@ static bool parse_int(const char* text, int low, int high, int* value) {
 static bool parse_options(int argc, char* argv[], struct options* opts) {
     int port;
     int opt;
-    while ((opt = getopt(argc, argv, "b:p:q:t:")) != -1) {
+    while ((opt = getopt(argc, argv, "hb:p:q:t:")) != -1) {
         bool ok = true;
         switch (opt) {
+            case 'h':
+                usage(stdout, argv[0]);
+                exit(EXIT_SUCCESS);
             case 'b':
                 opts->address = optarg;
                 break;
@@ -214,10 +218,15 @@ int main(int argc, char* argv[]) {
         .timeout_seconds = io_timeout_seconds(),
     };
     if (!parse_options(argc, argv, &opts)) {
-        usage(argv[0]);
+        usage(stderr, argv[0]);
         return EXIT_FAILURE;
     }
     io_set_timeout(opts.timeout_seconds);
+
+    // Write each log line as it happens, even to a file or pipe. If whatever
+    // reads the log goes away, lose the log rather than the whole proxy.
+    setvbuf(stdout, NULL, _IOLBF, BUFSIZ);
+    signal(SIGPIPE, SIG_IGN);
 
     // ch 3: stdin/out/err, the listening socket and the connection being
     // accepted, then two per worker and one per waiting connection.

@@ -85,11 +85,11 @@ def read_all(sock):
 class Proxy:
     """A running proxy. Its stderr goes to a file, so it can't fill a pipe."""
 
-    def __init__(self, *args, workers=4, preexec_fn=None):
+    def __init__(self, *args, workers=4, preexec_fn=None, stdout=subprocess.DEVNULL):
         self.log = tempfile.TemporaryFile("w+")
         self.process = subprocess.Popen(
             [PROXY_BINARY, "-p", "0", *args, str(workers)],
-            stdout=subprocess.DEVNULL, stderr=self.log, preexec_fn=preexec_fn)
+            stdout=stdout, stderr=self.log, preexec_fn=preexec_fn)
         for _ in range(100):
             match = re.search(r"Listening on (\S+) port (\d+)", self.read_log())
             if match:
@@ -233,6 +233,7 @@ class ProxyTest(unittest.TestCase):
         self.assertEqual(status_of(response), 200)
         self.assertEqual(self.origin.requests[0]["path"], path)
         self.assertEqual(self.origin.requests[0]["version"], "HTTP/1.1")
+
     # --- issue #2: keep-alive origins -----------------------------------
 
     def test_keep_alive_origin_does_not_hold_the_worker(self):
@@ -470,12 +471,33 @@ class ExposureTest(unittest.TestCase):
                       "Host: x\r\n\r\n").encode()
             self.assertEqual(status_of(exchange(proxy, looped)), 403)
 
+    def test_help(self):
+        result = subprocess.run([PROXY_BINARY, "-h"], capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn(b"Usage:", result.stdout)
+
     def test_bad_options_are_rejected(self):
         for args in ([], ["0"], ["21"], ["4x"], ["4", "5"], ["-p", "65536", "4"],
                      ["-q", "0", "4"], ["-t", "0", "4"], ["-b", "not-an-ip", "4"]):
             with self.subTest(args=args):
                 result = subprocess.run([PROXY_BINARY, *args], capture_output=True, timeout=10)
                 self.assertEqual(result.returncode, 1)
+
+
+class LogTest(unittest.TestCase):
+    def test_log_lines_are_written_as_they_happen(self):
+        with tempfile.TemporaryFile() as log, running_proxy(workers=1, stdout=log) as proxy:
+            exchange(proxy, OverloadTest.STATUS)
+            exchange(proxy, OverloadTest.STATUS)  # the one worker logged the first by now
+            self.assertIn(b"Served /proxy-status\n", os.pread(log.fileno(), 4096, 0))
+
+    def test_losing_the_log_reader_does_not_stop_the_proxy(self):
+        reader, writer = os.pipe()
+        with running_proxy(workers=1, stdout=writer) as proxy:
+            os.close(writer)
+            os.close(reader)
+            for _ in range(3):
+                self.assertEqual(status_of(exchange(proxy, OverloadTest.STATUS)), 200)
 
 
 if __name__ == "__main__":

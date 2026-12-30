@@ -97,16 +97,26 @@ BINARY ?= ./$(TARGET)
 integration-test: $(TARGET)
 	python3 tests/test_proxy.py $(BINARY)
 
-# Parser tests (need cmocka), with the address and undefined sanitizers on.
-unit-test: tests/test_http_request.c http_request.c http_request.h
-	$(CC) $(DBG_FLAGS) -I. -fsanitize=address,undefined -fno-sanitize-recover=all \
-		tests/test_http_request.c http_request.c -o test_http_request -lcmocka
+# Unit tests (need cmocka), with the address and undefined sanitizers on.
+UNIT_FLAGS = $(DBG_FLAGS) -I. -fsanitize=address,undefined -fno-sanitize-recover=all
+UNIT_TESTS = test_http_request test_net_io
+
+test_http_request: tests/test_http_request.c http_request.c http_request.h
+	$(CC) $(UNIT_FLAGS) tests/test_http_request.c http_request.c -o $@ -lcmocka
+
+# --wrap: the test supplies its own getaddrinfo.
+test_net_io: tests/test_net_io.c net_io.c net_io.h
+	$(CC) $(UNIT_FLAGS) tests/test_net_io.c net_io.c -o $@ -lcmocka \
+		-Wl,--wrap=getaddrinfo,--wrap=freeaddrinfo
+
+unit-test: $(UNIT_TESTS)
 	./test_http_request
+	./test_net_io
 
 test: unit-test integration-test
 
 clean:
-	rm -f $(OBJS) $(TARGET) $(TARGET)_asan $(TARGET)_ubsan $(TARGET)_tsan $(TARGET)_cov test_http_request \
+	rm -f $(OBJS) $(TARGET) $(TARGET)_asan $(TARGET)_ubsan $(TARGET)_tsan $(TARGET)_cov $(UNIT_TESTS) \
 		*.gcda *.gcno *.gcov
 	$(MAKE) -C $(LIBDIR) clean
 

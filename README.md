@@ -34,18 +34,17 @@ curl --proxy http://localhost:8080 http://example.com/
 curl http://localhost:8080/proxy-status
 ```
 
-`./proxy_server/http_proxy` with no arguments lists the options (address, port, queue size,
+`./proxy_server/http_proxy -h` lists the options (address, port, queue size,
 timeout).
 
 <details>
 <summary>Run the demo from the GIF</summary>
 
-This uses the small origin server in `target_server/`, which needs Python 3 and the `requests`
-package (`sudo apt install python3-requests`). Run each command from the repo root, in its own
-terminal, with the proxy already running:
+This uses the small origin server in `target_server/`, which needs Python 3. Run each command
+from the repo root, in its own terminal, with the proxy already running:
 
 ```bash
-(cd target_server && python3 web_server.py)   # origin server on :8000
+python3 target_server/web_server.py           # origin server on :8000
 ```
 
 ```bash
@@ -100,6 +99,7 @@ New to the code? Read it in the order a request travels:
 | A request two servers could read differently (`Content-Length : 5`, a bare newline, conflicting lengths) | Rejected with `400`, never forwarded |
 | The `Host` header doesn't match the URL | Replaced with the URL's host |
 | The server is down, or closes without answering | `502 Bad Gateway` |
+| One of a server's addresses never answers | Tries the next, keeping back a share of the time for it |
 
 ### Known limits
 
@@ -124,6 +124,7 @@ make test
 |---|---|
 | [`librequest/tests/`](librequest/tests) | The queue and thread pool, with real threads under ThreadSanitizer |
 | [`test_http_request.c`](proxy_server/tests/test_http_request.c) | The request parser, including corrupted input |
+| [`test_net_io.c`](proxy_server/tests/test_net_io.c) | Connecting to servers with several addresses, some of them dead |
 | [`test_proxy.py`](proxy_server/tests/test_proxy.py) | The whole proxy over real sockets: errors, large bodies, slow clients, overload, shutdown |
 
 To run the end-to-end tests against a sanitizer build (`asan`, `ubsan` or `tsan`):
@@ -141,3 +142,7 @@ targets.
 *Hands-On System Programming with Linux* by Kaiwan N Billimoria, matching each chapter to the
 code that uses it. Next up are named worker threads, per-worker statistics and a response cache,
 then an `epoll` event loop.
+
+## License
+
+[MIT](LICENSE)
