@@ -1,6 +1,6 @@
 # Multithreaded HTTP proxy in C
 
-[![CI](https://github.com/Cereal9/CSCE-327-Linux-Programming/actions/workflows/ci.yml/badge.svg)](https://github.com/Cereal9/CSCE-327-Linux-Programming/actions/workflows/ci.yml)
+[![CI](https://github.com/Cereal9/multithreaded-http-proxy/actions/workflows/ci.yml/badge.svg)](https://github.com/Cereal9/multithreaded-http-proxy/actions/workflows/ci.yml)
 
 An HTTP proxy for Linux, written in C with POSIX threads and sockets. It sits between a client
 and a web server: the client sends its request to the proxy, a worker thread forwards it, and
