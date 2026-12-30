@@ -21,8 +21,8 @@ extern char etext, edata, end;
 static int initialized_global = 327;  // lives in the data segment
 static int uninitialized_global;      // lives in bss (zero-filled at exec)
 
-/// @brief Resource limits worth showing; the full list is in ch 3 and
-/// booksrc/ch3/rlimits_show.c.
+/// @brief Resource limits worth showing; the full list is in ch 3
+/// (rlimits_show.c in the book's sample code).
 static const struct {
     int resource;
     const char* name;

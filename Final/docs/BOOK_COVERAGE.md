@@ -3,7 +3,8 @@
 How the final project (the HTTP proxy in `proxy_server/` and the queue and
 thread pool library in `librequest/`) demonstrates each chapter of
 *Hands-On System Programming with Linux* (Kaiwan N Billimoria, Packt). The
-book's sample code is in [`booksrc/`](../../booksrc), one folder per chapter.
+book's sample code is in [Packt's repository](https://github.com/PacktPublishing/Hands-on-System-Programming-with-Linux),
+one folder per chapter.
 
 Each feature is one a real proxy needs. Code comments cite the chapter they
 come from, e.g. `(ch 4)`.

@@ -80,12 +80,6 @@ Final/proxy_server/*.gcov
 Final/librequest/lib/
 Final/librequest/build/
 
-# textbook sample code build output
-booksrc/**/*_dbg
-booksrc/ch2/mem_app1buggy
-booksrc/ch2/stacker
-booksrc/ch5/membugs
-
 # editor / OS
 .vscode/
 .DS_Store
